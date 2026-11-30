@@ -11,9 +11,14 @@ export interface RunningServer {
 }
 
 /** Serves the API on localhost only. Pass port 0 for any free port. */
-export function startServer(db: Db, port: number, options: AppOptions = {}): Promise<RunningServer> {
+export function startServer(db: Db, port: number, options: AppOptions): Promise<RunningServer> {
+  return serveApp(createApp(db, options), port);
+}
+
+/** Serves an app on localhost only. Pass port 0 for any free port. */
+export function serveApp(app: { fetch: (request: Request) => Response | Promise<Response> }, port: number): Promise<RunningServer> {
   return new Promise((resolve, reject) => {
-    const server = serve({ fetch: createApp(db, options).fetch, hostname: HOSTNAME, port }, (info) => {
+    const server = serve({ fetch: app.fetch, hostname: HOSTNAME, port }, (info) => {
       resolve({
         port: info.port,
         close: () =>

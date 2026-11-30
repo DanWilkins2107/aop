@@ -3,6 +3,7 @@
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
 import { RUN_ID_HEADER } from "../../shared/runs/runIdHeader.js";
+import type { AopConfig } from "../config/config.js";
 import type { ChangeNotice } from "../db/changes.js";
 import type { Db } from "../db/db.js";
 import type { Orchestrator } from "../runs/orchestrator.js";
@@ -11,6 +12,8 @@ import { badRequest } from "../shared/errors.js";
 export interface RouteContext {
   app: Hono;
   db: Db;
+  /** The config `aop serve` loaded when it started. */
+  config: AopConfig;
   /** Runs agents. Refuses if this server doesn't. */
   orchestrator(): Orchestrator;
   /** The orchestrator, if this server has one. */

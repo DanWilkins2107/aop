@@ -41,14 +41,16 @@ describe("GET /api/config/files", () => {
 });
 
 describe("PUT /api/config/files", () => {
-  it("saves a valid config.yaml, and the settings show it", async () => {
+  it("saves a valid config.yaml, and the settings show it after a restart", async () => {
     const path = join(home(), "config.yaml");
     const edited = CONFIG_YAML.replace("agent_timeout_minutes: 30", "agent_timeout_minutes: 45");
     const res = await save(path, edited, CONFIG_YAML);
     expect(res.status).toBe(200);
     expect(readFileSync(path, "utf8")).toBe(edited);
-    const config = await h.call<{ settings: { agent_timeout_minutes: number } }>("GET", "/api/config");
-    expect(config.body.settings.agent_timeout_minutes).toBe(45);
+    const timeout = async () => (await h.call<{ settings: { agent_timeout_minutes: number } }>("GET", "/api/config")).body.settings.agent_timeout_minutes;
+    expect(await timeout()).toBe(30);
+    h.restart();
+    expect(await timeout()).toBe(45);
   });
 
   it("refuses invalid settings and writes nothing", async () => {

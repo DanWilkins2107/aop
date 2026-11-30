@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request, type ClientRequest } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { loadConfig } from "../config/config.js";
 import { createApp } from "./api.js";
 import { ChangeFeed } from "../db/changes.js";
 import { openDb, type Db } from "../db/db.js";
@@ -33,14 +34,6 @@ describe("UI API", () => {
     h.rewriteStages(STAGES_YAML.replace('spec_review: { turn: human, color: "#cddc39" }', "spec_review: { turn: human }"));
     const res = await h.call<StagesView>("GET", "/api/stages");
     expect(res.body.stages.find((s) => s.name === "spec_review")?.color).toBeNull();
-  });
-
-  it("lists every problem when stages.yaml goes bad", async () => {
-    h.rewriteStages("stages: { a: { turn: agent }, b: { turn: agent } }\ntypes: {}\n");
-    const res = await h.call<{ error: { code: string; details: string[] } }>("GET", "/api/stages");
-    expect(res.status).toBe(422);
-    expect(res.body.error.code).toBe("config_invalid");
-    expect(res.body.error.details).toHaveLength(3);
   });
 
   it("404s per-project stages, and the edges of an unknown project", async () => {
@@ -104,7 +97,7 @@ describe("change events", () => {
     outerHome = process.env["AOP_HOME"];
     process.env["AOP_HOME"] = home;
     db = openDb();
-    server = await startServer(db, 0, { changes });
+    server = await startServer(db, 0, { config: loadConfig(), changes });
     const res = await fetch(`http://127.0.0.1:${server.port}/api/projects`, {
       method: "POST",
       body: JSON.stringify({ repo_path: makeRepo() }),
@@ -232,7 +225,7 @@ describe("change events", () => {
   });
 
   it("lets a server with an open stream shut down", async () => {
-    const other = await startServer(db, 0);
+    const other = await startServer(db, 0, { config: loadConfig() });
     const res = await fetch(`http://127.0.0.1:${other.port}/api/events`);
     expect(res.status).toBe(200);
     await other.close();
@@ -261,7 +254,7 @@ describe("serving the web app", () => {
   });
 
   const get = (path: string, headers: Record<string, string> = { host: "localhost:4317" }) =>
-    createApp(db, { webDir }).request(path, { headers });
+    createApp(db, { config: loadConfig(makeHome()), webDir }).request(path, { headers });
 
   it("serves files, and the page for any route the browser owns", async () => {
     expect(await (await get("/assets/app.js")).text()).toBe("console.log(1)");
@@ -290,7 +283,7 @@ describe("serving the web app", () => {
   });
 
   it("runs the API without a build", async () => {
-    const res = await createApp(db, { webDir: join(home, "missing") }).request("/", { headers: { host: "localhost" } });
+    const res = await createApp(db, { config: loadConfig(makeHome()), webDir: join(home, "missing") }).request("/", { headers: { host: "localhost" } });
     expect(res.status).toBe(404);
   });
 });

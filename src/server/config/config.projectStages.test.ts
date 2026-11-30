@@ -49,6 +49,7 @@ function problems(): string[] {
 beforeEach(() => {
   h = harness();
   useOwnProcess(h.projectId);
+  h.restart();
 });
 
 describe("project_stages", () => {
@@ -98,8 +99,10 @@ describe("project_stages", () => {
 
   it("leaves a node on a stage its project's process lacks for a human to move", async () => {
     writeFiles(aopHome(), { "config.yaml": CONFIG_YAML });
+    h.restart();
     const node = await h.create("dev");
     useOwnProcess(h.projectId);
+    h.restart();
     const view = await h.node(node.id);
     expect(view).toMatchObject({ stage: "write_spec", stage_exists: false, turn: null });
     expect((await h.post(node.id, "next", { outcome: "done" })).status).toBe(409);

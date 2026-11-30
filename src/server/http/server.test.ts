@@ -1,6 +1,7 @@
 import { request } from "node:http";
 import { rmSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { loadConfig } from "../config/config.js";
 import { openDb, type Db } from "../db/db.js";
 import { HOSTNAME, startServer, type RunningServer } from "./server.js";
 import { makeHome, makeRepo } from "../../../test-shared/harness.js";
@@ -15,7 +16,7 @@ beforeAll(async () => {
   outerHome = process.env["AOP_HOME"];
   process.env["AOP_HOME"] = home;
   db = openDb();
-  server = await startServer(db, 0);
+  server = await startServer(db, 0, { config: loadConfig() });
 });
 
 afterAll(async () => {

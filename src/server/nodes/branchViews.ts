@@ -3,12 +3,12 @@
 import type { Db } from "../db/db.js";
 import type { BranchView } from "../../shared/nodes/types.js";
 import { listBranches } from "./branches.js";
-import { currentGraphs, getNodeRow, graphFor } from "./nodeCore.js";
+import { getNodeRow, graphFor, type Graphs } from "./nodeCore.js";
 
 /** The node's branches, parents before children. Empty unless the node is at a stage that runs them. */
-export function listBranchViews(db: Db, nodeId: string): BranchView[] {
+export function listBranchViews(db: Db, graphs: Graphs, nodeId: string): BranchView[] {
   const node = getNodeRow(db, nodeId);
-  const graph = graphFor(currentGraphs(), node);
+  const graph = graphFor(graphs, node);
   const rows = listBranches(db, node.id);
   const paths = new Map(rows.map((row) => [row.id, row.path]));
   const running = new Set(

@@ -9,7 +9,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { ChangeFeed } from "../db/changes.js";
 import { loadConfig } from "../config/config.js";
 import { openDb } from "../db/db.js";
-import { createNode, getNodeRow } from "../nodes/nodes.js";
+import { createNode, getNodeRow, graphsOf } from "../nodes/nodes.js";
 import { Orchestrator } from "./orchestrator.js";
 import { isAlive, waitGone } from "../os/osProcesses.js";
 import { addProject } from "../projects/projects.js";
@@ -32,33 +32,6 @@ async function toolAs(w: World, name: string, args: Record<string, unknown>): Pr
   }
 }
 
-describe("an invalid stages.yaml", () => {
-  // A refused request must change nothing: the change feed only fires on success, so a write that
-  // commits and then fails to render its answer is one the orchestrator and the UI never hear about.
-  it.each([
-    ["invalidate", { reason: "Not needed" }],
-    ["block", { reason: "Waiting on a vendor" }],
-    ["claim", {}],
-  ])("refuses %s before writing anything", async (action, body) => {
-    const h = harness();
-    const node = await h.create("dev");
-    h.rewriteStages("stages: { broken: { turn: agent } }\ntypes: {}\n");
-    const res = await h.post(node.id, action, body);
-    expect(res.status).toBe(422);
-    h.rewriteStages(STAGES_YAML);
-    expect(await h.node(node.id)).toMatchObject({ stage: "write_spec", claimed_by: null });
-  });
-
-  it("refuses an edit before writing anything", async () => {
-    const h = harness();
-    const node = await h.create("dev");
-    h.rewriteStages("stages: { broken: { turn: agent } }\ntypes: {}\n");
-    expect((await h.call("PATCH", `/api/nodes/${node.id}`, { title: "Renamed" })).status).toBe(422);
-    h.rewriteStages(STAGES_YAML);
-    expect((await h.node(node.id)).title).toBe("A dev node");
-  });
-});
-
 describe("agent identity", () => {
   it("refuses a stage change from a run that has ended, even on the same node", TIMEOUT, async () => {
     const w = await world();
@@ -70,6 +43,7 @@ describe("agent identity", () => {
         "implement:   { next: { fixed: write_spec } }\n      write_spec:  { next: { again: done } }",
       ),
     );
+    await w.restartOrchestrator();
     const node = await w.create(
       directives(`ifnot Stage: write_spec :: ${toolCall("next", { outcome: "fixed" })}`, "ifnot Stage: write_spec :: exit 0", "hang"),
     );
@@ -145,14 +119,14 @@ describe("shutdown", () => {
     const outer = process.env["AOP_HOME"];
     process.env["AOP_HOME"] = makeHome({ "config.yaml": fakeConfig() });
     const db = openDb();
-    const orchestrator = new Orchestrator(db, { changes: new ChangeFeed() });
+    const orchestrator = new Orchestrator(db, { config: loadConfig(), changes: new ChangeFeed() });
     onTestFinished(async () => {
       await orchestrator.shutdown();
       db.close();
       process.env["AOP_HOME"] = outer;
     });
     const project = addProject(db, { repo_path: makeRepo() });
-    const node = createNode(db, project.id, { type: "hotfix", title: "Queued", body: directives("hang"), actor: "human" });
+    const node = createNode(db, graphsOf(loadConfig()), project.id, { type: "hotfix", title: "Queued", body: directives("hang"), actor: "human" });
 
     // Ctrl+C while the startup sweep is still going.
     const starting = orchestrator.start("http://127.0.0.1:9/mcp");

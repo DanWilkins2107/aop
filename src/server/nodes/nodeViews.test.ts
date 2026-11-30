@@ -136,12 +136,12 @@ describe("batched node views", () => {
   it("lists a project's nodes exactly as getNode shows each one", async () => {
     const h = harness();
     await variedGraph(h);
-    const listed = listNodes(h.db, h.projectId);
+    const listed = listNodes(h.db, graphsOf(h.config()), h.projectId);
     const ids = (h.db.prepare("SELECT id FROM nodes WHERE project_id = ? ORDER BY rowid").all(h.projectId) as { id: string }[]).map(
       (row) => row.id,
     );
     expect(listed.map((node) => node.id)).toEqual(ids);
-    expect(listed).toEqual(ids.map((id) => getNode(h.db, id)));
+    expect(listed).toEqual(ids.map((id) => getNode(h.db, graphsOf(h.config()), id)));
 
     // The graph really does have every case in it.
     const byTitle = new Map(listed.map((node) => [node.title, node]));
@@ -163,14 +163,14 @@ describe("batched node views", () => {
 
   it("an empty project lists nothing", () => {
     const h = harness();
-    expect(listNodes(h.db, h.projectId)).toEqual([]);
+    expect(listNodes(h.db, graphsOf(h.config()), h.projectId)).toEqual([]);
   });
 
   it("finds the startable nodes that a node-by-node check finds", async () => {
     const h = harness();
     const { otherProjectId } = await variedGraph(h);
     const graphs = graphsOf(loadConfig());
-    const all = [...listNodes(h.db, h.projectId), ...listNodes(h.db, otherProjectId)];
+    const all = [...listNodes(h.db, graphsOf(h.config()), h.projectId), ...listNodes(h.db, graphsOf(h.config()), otherProjectId)];
     const expected = all
       .filter(
         (node) =>
@@ -200,13 +200,13 @@ describe("batched node views", () => {
     // One moved on to a human stage, one left on its agent stage.
     expect((await h.post(first!.id, "next", { outcome: "drafted", actor: "agent" })).status).toBe(200);
 
-    expect(listNodes(h.db, h.projectId).map((node) => node.id)).toEqual([work.id]);
+    expect(listNodes(h.db, graphsOf(h.config()), h.projectId).map((node) => node.id)).toEqual([work.id]);
     const rows = h.db.prepare("SELECT * FROM nodes WHERE kind = 'improvement' ORDER BY rowid").all() as NodeRow[];
     expect(rows.map((row) => row.project_id)).toEqual([IMPROVEMENTS_PROJECT_ID, IMPROVEMENTS_PROJECT_ID]);
     const ids = rows.map((row) => row.id);
-    expect(viewsOf(h.db, rows)).toEqual(ids.map((id) => getNode(h.db, id)));
-    expect(listNodes(h.db, IMPROVEMENTS_PROJECT_ID)).toEqual(ids.map((id) => getNode(h.db, id)));
-    expect(getNode(h.db, first!.id).turn).toBe("human");
+    expect(viewsOf(h.db, rows, graphsOf(h.config()))).toEqual(ids.map((id) => getNode(h.db, graphsOf(h.config()), id)));
+    expect(listNodes(h.db, graphsOf(h.config()), IMPROVEMENTS_PROJECT_ID)).toEqual(ids.map((id) => getNode(h.db, graphsOf(h.config()), id)));
+    expect(getNode(h.db, graphsOf(h.config()), first!.id).turn).toBe("human");
 
     // The agent's turn follows each node's own pipeline.
     const found = startableNodes(h.db, graphsOf(loadConfig())).map((node) => node.id);

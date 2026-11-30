@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ProcessView } from "../../shared/stages/types.js";
-import { harness, type Harness } from "../../../test-shared/harness.js";
+import { aopHome } from "../shared/paths.js";
+import { harness, type Harness, writeFiles } from "../../../test-shared/harness.js";
 
 let h: Harness;
 beforeEach(() => {
@@ -26,29 +27,10 @@ describe("GET /api/process", () => {
     ]);
   });
 
-  it("still answers when stages.yaml is invalid, with the problems and what could be read", async () => {
-    h.rewriteStages(`
-start: work
-stages:
-  review: { turn: human }
-types:
-  work:
-    start: review
-    stages:
-      review: { next: { ok: nowhere } }
-`);
+  it("keeps showing the process it started with when stages.yaml goes bad", async () => {
+    writeFiles(aopHome(), { "stages.yaml": "start: [unclosed\n" });
     const view = await processView();
-    expect(view.problems.join("\n")).toContain('targets "nowhere"');
-    expect(view.process?.types.map((t) => t.name)).toEqual(["work"]);
-    // The strict endpoint refuses, which is why the page doesn't use it.
-    expect((await h.call("GET", "/api/stages")).status).not.toBe(200);
-  });
-
-  it("still answers when stages.yaml isn't YAML at all", async () => {
-    h.rewriteStages("start: [unclosed\n");
-    const view = await processView();
-    expect(view.problems.length).toBeGreaterThan(0);
-    expect(view.process).toBeNull();
-    expect(view.stages_path).toMatch(/stages\.yaml$/);
+    expect(view.problems).toEqual([]);
+    expect(view.process?.start).toBe("triage");
   });
 });

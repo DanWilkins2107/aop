@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { onTestFinished } from "vitest";
+import { type AopConfig, loadConfig } from "../src/server/config/config.js";
 import { createApp } from "../src/server/http/api.js";
 import { openDb, type Db } from "../src/server/db/db.js";
 import type { NodeView } from "../src/server/nodes/nodes.js";
@@ -52,7 +53,7 @@ agent_timeout_minutes: 30
 stages: ./stages.yaml
 `;
 
-export const PROMPTS = ["awaiting_agent_breakdown", "split_approved", "write_spec", "implement"];
+const PROMPTS = ["awaiting_agent_breakdown", "split_approved", "write_spec", "implement"];
 
 /** Writes files, given paths relative to the root. */
 export function writeFiles(root: string, files: Record<string, string>): void {
@@ -95,6 +96,11 @@ export interface Harness {
   create(type: string, extra?: Record<string, unknown>): Promise<NodeView>;
   post(nodeId: string, action: string, body?: unknown): Promise<Res<NodeView>>;
   node(nodeId: string): Promise<NodeView>;
+  /** The config the app loaded when it last started. */
+  config(): AopConfig;
+  /** Reloads the config and rebuilds the app, as restarting `aop serve` would. */
+  restart(): void;
+  /** Rewrites `stages.yaml`, then restarts. */
   rewriteStages(yaml: string): void;
   /** Happens by itself when the test finishes. Calling it again does nothing. */
   close(): void;
@@ -123,7 +129,12 @@ export function harness(overrides: Record<string, string> = {}): Harness {
   opened = db;
   const repo = makeRepo();
   const project = addProject(db, { repo_path: repo });
-  const app = createApp(db);
+  let config = loadConfig();
+  let app = createApp(db, { config });
+  const restart = () => {
+    config = loadConfig();
+    app = createApp(db, { config });
+  };
 
   const call: Harness["call"] = async <T,>(method: string, path: string, body?: unknown) => {
     const init: RequestInit = { method, headers: { host: "localhost:4317" } };
@@ -153,8 +164,11 @@ export function harness(overrides: Record<string, string> = {}): Harness {
     async node(nodeId) {
       return (await call<NodeView>("GET", `/api/nodes/${nodeId}`)).body;
     },
+    config: () => config,
+    restart,
     rewriteStages(yaml) {
       writeFiles(home, { "stages.yaml": yaml });
+      restart();
     },
     close,
   };

@@ -46,7 +46,7 @@ function post(port: number, host: string): Promise<{ status: number; body: strin
 describe("startMcpServer", () => {
   it("serves MCP at /mcp on localhost", async () => {
     const h = harness();
-    server = await startMcpServer(h.db, 0);
+    server = await startMcpServer(h.db, 0, { config: h.config() });
     const res = await post(server.port, `127.0.0.1:${server.port}`);
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body)).toMatchObject({ id: 1, result: { serverInfo: { name: "aop" } } });
@@ -54,7 +54,7 @@ describe("startMcpServer", () => {
 
   it("refuses a foreign Host header, against DNS rebinding", async () => {
     const h = harness();
-    server = await startMcpServer(h.db, 0);
+    server = await startMcpServer(h.db, 0, { config: h.config() });
     const res = await post(server.port, `evil.example:${server.port}`);
     expect(res.status).toBe(403);
   });

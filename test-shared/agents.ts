@@ -2,15 +2,17 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, onTestFinished } from "vitest";
+import { loadConfig } from "../src/server/config/config.js";
 import { ChangeFeed } from "../src/server/db/changes.js";
 import { openDb, type Db } from "../src/server/db/db.js";
-import { MCP_PATH, startMcpServer } from "../src/mcp/server.js";
+import { createMcpApp, MCP_PATH } from "../src/mcp/server.js";
+import { createApp } from "../src/server/http/api.js";
 import { Orchestrator } from "../src/server/runs/orchestrator.js";
 import { aopHome } from "../src/server/shared/paths.js";
 import { isAlive, killTree } from "../src/server/os/osProcesses.js";
 import { addProject } from "../src/server/projects/projects.js";
 import type { RunRow } from "../src/server/runs/runs.js";
-import { startServer, type RunningServer } from "../src/server/http/server.js";
+import { serveApp, type RunningServer } from "../src/server/http/server.js";
 import type { NodeView } from "../src/shared/nodes/types.js";
 import { makeHome, makeRepo } from "./harness.js";
 
@@ -85,6 +87,7 @@ export interface World {
   atStage(nodeId: string, stage: string): Promise<NodeView>;
   /** Records a process ID the test will check, and clear up if the code under test leaves it. */
   pidFrom(name: string): Promise<number>;
+  /** Restarts the orchestrator and the API apps with the config read again, as restarting `aop serve` would. */
   restartOrchestrator(options?: { graceMs?: number }): Promise<void>;
   /** Happens by itself when the test finishes. Calling it again does nothing. */
   close(): Promise<void>;
@@ -140,8 +143,11 @@ export async function world(
   const scratch = mkdtempSync(join(aopHome(), "scratch-"));
   mkdirSync(scratch, { recursive: true });
 
+  // Read once, as `aop serve` does, and again on a restart.
+  let config = loadConfig();
   const makeOrchestrator = (graceMs?: number) =>
     new Orchestrator(db, {
+      config,
       changes,
       graceMs: graceMs ?? options.graceMs ?? 500,
       ...(options.reconcileIntervalMs === undefined ? {} : { reconcileIntervalMs: options.reconcileIntervalMs }),
@@ -154,11 +160,16 @@ export async function world(
       return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(holder.current) : value;
     },
   });
-  const server: RunningServer = await startServer(db, 0, { changes, orchestrator: proxy });
+  const makeApps = () => {
+    const api = createApp(db, { config, changes, orchestrator: proxy });
+    return { api, mcp: createMcpApp(createApp(db, { config, changes, orchestrator: proxy })) };
+  };
+  let apps = makeApps();
+  const server: RunningServer = await serveApp({ fetch: (request) => apps.api.fetch(request) }, 0);
   undo.push(() => server.close());
   const url = `http://127.0.0.1:${server.port}`;
   process.env["AOP_URL"] = url;
-  const mcp = await startMcpServer(db, 0, { changes, orchestrator: proxy });
+  const mcp = await serveApp({ fetch: (request) => apps.mcp.fetch(request) }, 0);
   undo.push(() => mcp.close());
   const mcpUrl = `http://127.0.0.1:${mcp.port}${MCP_PATH}`;
   undo.push(() => holder.current.shutdown());
@@ -227,6 +238,8 @@ export async function world(
     },
     async restartOrchestrator({ graceMs } = {}) {
       await holder.current.shutdown();
+      config = loadConfig();
+      apps = makeApps();
       holder.current = makeOrchestrator(graceMs);
       await holder.current.start(mcpUrl);
     },

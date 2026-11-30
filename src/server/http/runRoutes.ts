@@ -4,7 +4,7 @@ import { apiPaths } from "../../shared/http/apiPaths.js";
 import type { LogTail } from "../../shared/runs/types.js";
 import { listBranchViews } from "../nodes/branchViews.js";
 import { EVERYTHING } from "../db/changes.js";
-import { getNodeRow } from "../nodes/nodes.js";
+import { getNodeRow, graphsOf } from "../nodes/nodes.js";
 import { readableLines } from "../runs/agentOutput.js";
 import { readLogEnd, readRunLog } from "../runs/runLog.js";
 import { getRun, listRuns } from "../runs/runs.js";
@@ -17,7 +17,8 @@ import { at, routes } from "./routes.js";
 const TAIL_LINES = 20;
 const MAX_TAIL_LINES = 200;
 
-export function runRoutes({ app, db, orchestrator, touch }: RouteContext): void {
+export function runRoutes({ app, db, config, orchestrator, touch }: RouteContext): void {
+  const graphs = graphsOf(config);
   app.get(at(apiPaths.agents), async (c) => c.json(await orchestrator().listAgents()));
   app.get(at(apiPaths.agentLimit), (c) => c.json(orchestrator().agentLimit()));
   app.put(at(apiPaths.agentLimit), async (c) => {
@@ -32,7 +33,7 @@ export function runRoutes({ app, db, orchestrator, touch }: RouteContext): void 
     const node = getNodeRow(db, c.req.param("id"));
     return c.json(listRuns(db, node.id));
   });
-  app.get(routes.nodeAction("branches"), (c) => c.json(listBranchViews(db, c.req.param("id"))));
+  app.get(routes.nodeAction("branches"), (c) => c.json(listBranchViews(db, graphs, c.req.param("id"))));
   app.get(routes.run("log"), (c) => {
     const run = getRun(db, c.req.param("id"));
     if (!run) throw notFound(`No run ${c.req.param("id")}`);

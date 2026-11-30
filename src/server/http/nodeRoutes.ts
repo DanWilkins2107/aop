@@ -30,7 +30,8 @@ import {
 import { readBody, type RouteContext, runIdOf } from "./routeContext.js";
 import { at, routes } from "./routes.js";
 
-export function nodeRoutes({ app, db }: RouteContext): void {
+export function nodeRoutes({ app, db, config }: RouteContext): void {
+  const graphs = nodes.graphsOf(config);
   app.get(routes.projectAction("edges"), (c) => {
     const project = getProject(db, c.req.param("id"));
     return c.json(nodes.listProjectEdges(db, project.id));
@@ -38,63 +39,61 @@ export function nodeRoutes({ app, db }: RouteContext): void {
 
   app.get(routes.projectAction("nodes"), (c) => {
     const project = getProject(db, c.req.param("id"));
-    return c.json(nodes.listNodes(db, project.id));
+    return c.json(nodes.listNodes(db, graphs, project.id));
   });
   app.post(routes.projectAction("nodes"), async (c) => {
     const project = getProject(db, c.req.param("id"));
     const body = await readBody(c, createNodeBody);
-    return c.json(nodes.createNode(db, project.id, body), 201);
+    return c.json(nodes.createNode(db, graphs, project.id, body), 201);
   });
-  app.get(routes.node, (c) => c.json(nodes.getNode(db, c.req.param("id"))));
+  app.get(routes.node, (c) => c.json(nodes.getNode(db, graphs, c.req.param("id"))));
   app.patch(routes.node, async (c) =>
-    c.json(nodes.editNode(db, c.req.param("id"), await readBody(c, editNodeBody))),
+    c.json(nodes.editNode(db, graphs, c.req.param("id"), await readBody(c, editNodeBody))),
   );
 
-  app.get(routes.nodeAction("context"), (c) => c.text(nodeContext(db, c.req.param("id"), runIdOf(c))));
+  app.get(routes.nodeAction("context"), (c) => c.text(nodeContext(db, config, c.req.param("id"), runIdOf(c))));
   app.post(routes.nodeAction("steer"), async (c) =>
-    c.json(prepareSteer(db, c.req.param("id"), await readBody(c, steerBody, true))),
+    c.json(prepareSteer(db, config, c.req.param("id"), await readBody(c, steerBody, true))),
   );
 
   // Stage changes
   app.post(routes.nodeAction("next"), async (c) =>
-    c.json(nodes.next(db, c.req.param("id"), { ...(await readBody(c, nextBody)), runId: runIdOf(c) })),
+    c.json(nodes.next(db, graphs, c.req.param("id"), { ...(await readBody(c, nextBody)), runId: runIdOf(c) })),
   );
-  app.post(routes.nodeAction("move"), async (c) =>
-    c.json(nodes.move(db, c.req.param("id"), await readBody(c, moveBody))),
-  );
+  app.post(routes.nodeAction("move"), async (c) => c.json(nodes.move(db, graphs, c.req.param("id"), await readBody(c, moveBody))));
   app.put(routes.nodeAction("schedule"), async (c) =>
-    c.json(setSchedule(db, c.req.param("id"), await readBody(c, scheduleBody))),
+    c.json(setSchedule(db, graphs, c.req.param("id"), await readBody(c, scheduleBody))),
   );
   app.post(routes.nodeAction("ask"), async (c) =>
-    c.json(nodes.ask(db, c.req.param("id"), { ...(await readBody(c, askBody)), runId: runIdOf(c) })),
+    c.json(nodes.ask(db, graphs, c.req.param("id"), { ...(await readBody(c, askBody)), runId: runIdOf(c) })),
   );
   app.post(routes.nodeAction("answer"), async (c) =>
-    c.json(nodes.answer(db, c.req.param("id"), await readBody(c, answerBody))),
+    c.json(nodes.answer(db, graphs, c.req.param("id"), await readBody(c, answerBody))),
   );
   app.post(routes.nodeAction("fail"), async (c) =>
-    c.json(nodes.fail(db, c.req.param("id"), { ...(await readBody(c, failBody, true)), runId: runIdOf(c) })),
+    c.json(nodes.fail(db, graphs, c.req.param("id"), { ...(await readBody(c, failBody, true)), runId: runIdOf(c) })),
   );
-  app.post(routes.nodeAction("retry"), (c) => c.json(nodes.retry(db, c.req.param("id"))));
+  app.post(routes.nodeAction("retry"), (c) => c.json(nodes.retry(db, graphs, c.req.param("id"))));
   app.post(routes.nodeAction("invalidate"), async (c) =>
-    c.json(nodes.invalidate(db, c.req.param("id"), await readBody(c, invalidateBody))),
+    c.json(nodes.invalidate(db, graphs, c.req.param("id"), await readBody(c, invalidateBody))),
   );
-  app.post(routes.nodeAction("restore"), (c) => c.json(nodes.restore(db, c.req.param("id"))));
+  app.post(routes.nodeAction("restore"), (c) => c.json(nodes.restore(db, graphs, c.req.param("id"))));
 
   app.post(routes.nodeAction("block"), async (c) =>
-    c.json(nodes.block(db, c.req.param("id"), await readBody(c, blockBody))),
+    c.json(nodes.block(db, graphs, c.req.param("id"), await readBody(c, blockBody))),
   );
   app.post(routes.nodeAction("unblock"), async (c) =>
-    c.json(nodes.unblock(db, c.req.param("id"), await readBody(c, unblockBody, true))),
+    c.json(nodes.unblock(db, graphs, c.req.param("id"), await readBody(c, unblockBody, true))),
   );
-  app.post(routes.nodeAction("split/start"), (c) => c.json(nodes.splitStart(db, c.req.param("id"), { runId: runIdOf(c) })));
-  app.post(routes.nodeAction("split/finish"), (c) => c.json(nodes.splitFinish(db, c.req.param("id"), { runId: runIdOf(c) })));
+  app.post(routes.nodeAction("split/start"), (c) => c.json(nodes.splitStart(db, graphs, c.req.param("id"), { runId: runIdOf(c) })));
+  app.post(routes.nodeAction("split/finish"), (c) => c.json(nodes.splitFinish(db, graphs, c.req.param("id"), { runId: runIdOf(c) })));
 
   // Claims
   app.post(routes.nodeAction("claim"), async (c) =>
-    c.json(nodes.claim(db, c.req.param("id"), await readBody(c, claimBody, true))),
+    c.json(nodes.claim(db, graphs, c.req.param("id"), await readBody(c, claimBody, true))),
   );
   app.post(routes.nodeAction("release"), async (c) =>
-    c.json(nodes.releaseClaim(db, c.req.param("id"), await readBody(c, claimBody, true))),
+    c.json(nodes.releaseClaim(db, graphs, c.req.param("id"), await readBody(c, claimBody, true))),
   );
 
   // Messages

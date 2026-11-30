@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { listBranches, startableBranches } from "./branches.js";
-import { currentGraphs } from "./nodeCore.js";
-import { addMessage, answer, ask, fail, getNodeRow, listMessages, markFailed, next, retry, startableNodes, type NodeView } from "./nodes.js";
+import { addMessage, answer, ask, fail, getNodeRow, graphsOf, listMessages, markFailed, next, retry, startableNodes, type NodeView } from "./nodes.js";
 import { nodeContext } from "../runs/context.js";
 import { beginBranchRun, closeRun, getRun, otherRunningRuns } from "../runs/runs.js";
 import { releaseAgentClaim } from "./claims.js";
@@ -57,7 +56,7 @@ beforeEach(() => {
 /** Opens a run on every branch that's ready, as the orchestrator does. Returns their paths. */
 function launch(): string[] {
   const started: string[] = [];
-  for (const { node, branch } of startableBranches(h.db, currentGraphs())) {
+  for (const { node, branch } of startableBranches(h.db, graphsOf(h.config()))) {
     const id = `run-${++launched}`;
     beginBranchRun(h.db, node, { id, branchId: branch.id, branch: branch.path, stage: branch.stage, logPath: `${id}.log` });
     runs.set(branch.path, id);
@@ -70,7 +69,7 @@ function launch(): string[] {
 function report(nodeId: string, path: string, outcome: string): NodeView {
   const runId = runs.get(path);
   if (runId === undefined) throw new Error(`No run on ${path}`);
-  next(h.db, nodeId, { outcome, actor: "agent", runId });
+  next(h.db, graphsOf(h.config()), nodeId, { outcome, actor: "agent", runId });
   exit(runId, "reported");
   runs.delete(path);
   return { ...getNodeRow(h.db, nodeId) } as NodeView;
@@ -91,7 +90,7 @@ describe("a sub-workflow with a gated parallel group", () => {
     const node = await h.create("dev");
     expect(node).toMatchObject({ stage: "build", turn: "agent" });
     // The node's own stage runs no agent: its branches do.
-    expect(startableNodes(h.db, currentGraphs()).map((n) => n.id)).not.toContain(node.id);
+    expect(startableNodes(h.db, graphsOf(h.config())).map((n) => n.id)).not.toContain(node.id);
 
     expect(launch()).toEqual(["build/implement"]);
     expect(branchesOf(node.id)).toEqual({
@@ -138,7 +137,7 @@ describe("a sub-workflow with a gated parallel group", () => {
     launch();
     report(node.id, "build/implement", "done");
     launch();
-    expect(() => next(h.db, node.id, { outcome: "done", actor: "agent", runId: runs.get("build/reviews/review_tests")! })).toThrow(
+    expect(() => next(h.db, graphsOf(h.config()), node.id, { outcome: "done", actor: "agent", runId: runs.get("build/reviews/review_tests")! })).toThrow(
       /isn't available on branch build\/reviews\/review_tests/,
     );
   });
@@ -168,7 +167,7 @@ describe("when a branch goes wrong", () => {
     expect(getNodeRow(h.db, node.id)).toMatchObject({ stage: "failed", return_stage: "run_checks" });
     expect(launch()).toEqual([]);
 
-    retry(h.db, node.id);
+    retry(h.db, graphsOf(h.config()), node.id);
     expect(launch()).toEqual(["run_checks/quick_fix/implement"]);
     expect(report(node.id, "run_checks/quick_fix/implement", "done").stage).toBe("pr_review");
   });
@@ -197,24 +196,24 @@ describe("tools from a branch's run", () => {
     addMessage(h.db, node.id, { author: "agent", body: "Tests look fine", runId: runs.get("run_checks/review_tests") });
     addMessage(h.db, node.id, { author: "human", body: "Thanks" });
     expect(listMessages(h.db, node.id).map((m) => m.branch)).toEqual(["run_checks/review_tests", null]);
-    expect(nodeContext(h.db, node.id)).toContain("[agent, run_checks, branch run_checks/review_tests, ");
+    expect(nodeContext(h.db, h.config(), node.id)).toContain("[agent, run_checks, branch run_checks/review_tests, ");
   });
 
   it("gives context with the branch and its own outcomes", async () => {
     const node = await h.create("dev");
     launch();
-    const text = nodeContext(h.db, node.id, runs.get("build/implement"));
+    const text = nodeContext(h.db, h.config(), node.id, runs.get("build/implement"));
     expect(text).toContain("Branch: build/implement, at stage implement.");
     expect(text).toContain("- the `next` tool with outcome `done` moves your branch on to reviews");
     expect(text).toContain("- the `next` tool with outcome `give_up` moves your branch on to done");
     expect(text).not.toContain("split_start");
     report(node.id, "build/implement", "done");
     launch();
-    expect(nodeContext(h.db, node.id, runs.get("build/reviews/review_tests"))).toContain(
+    expect(nodeContext(h.db, h.config(), node.id, runs.get("build/reviews/review_tests"))).toContain(
       "- the `next` tool with outcome `fail` finishes your branch",
     );
     // Without the run, it's the node's own context.
-    expect(nodeContext(h.db, node.id)).not.toContain("Branch:");
+    expect(nodeContext(h.db, h.config(), node.id)).not.toContain("Branch:");
   });
 
   it("asks for the whole node, stops the other branches, and re-runs the whole group once answered", async () => {
@@ -224,7 +223,7 @@ describe("tools from a branch's run", () => {
     launch();
     report(node.id, "build/reviews/review_tests", "pass");
     const asking = runs.get("build/reviews/review_style")!;
-    ask(h.db, node.id, { question: "Which style guide?", runId: asking });
+    ask(h.db, graphsOf(h.config()), node.id, { question: "Which style guide?", runId: asking });
 
     expect(getNodeRow(h.db, node.id)).toMatchObject({ stage: "ask_human_question", return_stage: "build" });
     expect(listMessages(h.db, node.id).at(-1)).toMatchObject({ body: "Which style guide?", branch: "build/reviews/review_style" });
@@ -238,14 +237,14 @@ describe("tools from a branch's run", () => {
 
     exit(asking, "reported");
     runs.clear();
-    answer(h.db, node.id, { answer: "Ours" });
+    answer(h.db, graphsOf(h.config()), node.id, { answer: "Ours" });
     expect(launch()).toEqual(["build/reviews/review_style", "build/reviews/review_tests"]);
   });
 
   it("stops the others without a grace period", async () => {
     const node = await h.create("checks");
     launch();
-    ask(h.db, node.id, { question: "?", runId: runs.get("run_checks/review_tests")! });
+    ask(h.db, graphsOf(h.config()), node.id, { question: "?", runId: runs.get("run_checks/review_tests")! });
     expect(getRun(h.db, runs.get("run_checks/quick_fix/implement")!)).toMatchObject({ left_via: "ask", left_actor: "system" });
   });
 
@@ -254,7 +253,7 @@ describe("tools from a branch's run", () => {
     launch();
     report(node.id, "run_checks/review_tests", "done");
     const failing = runs.get("run_checks/quick_fix/implement")!;
-    fail(h.db, node.id, { actor: "agent", reason: "No such API", runId: failing });
+    fail(h.db, graphsOf(h.config()), node.id, { actor: "agent", reason: "No such API", runId: failing });
 
     expect(getNodeRow(h.db, node.id)).toMatchObject({ stage: "failed", return_stage: "run_checks" });
     expect(listMessages(h.db, node.id).at(-1)).toMatchObject({ body: "No such API", branch: "run_checks/quick_fix/implement" });
@@ -263,7 +262,7 @@ describe("tools from a branch's run", () => {
 
     exit(failing, "reported");
     runs.clear();
-    retry(h.db, node.id);
+    retry(h.db, graphsOf(h.config()), node.id);
     expect(launch()).toEqual(["run_checks/quick_fix/implement"]);
   });
 });
@@ -271,13 +270,13 @@ describe("tools from a branch's run", () => {
 describe("the node page's view of branches", () => {
   it("shows each branch with its parent, its outcome, whether it's running, and its flow's rounds", async () => {
     const node = await h.create("dev");
-    expect(listBranchViews(h.db, node.id)).toEqual([]);
+    expect(listBranchViews(h.db, graphsOf(h.config()), node.id)).toEqual([]);
     launch();
     report(node.id, "build/implement", "done");
     launch();
     report(node.id, "build/reviews/review_tests", "pass");
 
-    expect(listBranchViews(h.db, node.id)).toEqual([
+    expect(listBranchViews(h.db, graphsOf(h.config()), node.id)).toEqual([
       {
         path: "build",
         parent: null,

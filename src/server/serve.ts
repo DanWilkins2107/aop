@@ -69,23 +69,24 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
   let api: RunningServer | undefined;
   let mcpServer: RunningServer | undefined;
   try {
-    // First, because a missing config is how a machine with no AOP_HOME folder stops here.
-    loadConfig();
+    // First, because a missing config is how a machine with no AOP_HOME folder stops here. Read once:
+    // edits to it, its process files and their prompts apply when the server next starts.
+    const config = loadConfig();
     // Before the database, its migrations and any agent: a second server on this AOP_HOME stops here.
     lock = acquireServerLock();
     db = openDb();
     const changes = new ChangeFeed();
-    const orchestrator = new Orchestrator(db, { changes, agentLimit });
-    const scheduler = new Scheduler(db, { changes });
+    const orchestrator = new Orchestrator(db, { config, changes, agentLimit });
+    const scheduler = new Scheduler(db, { config, changes });
     // Binding the port comes before touching any agent, so a second server on this port stops here.
-    const server = await startServer(db, port, { changes, orchestrator });
+    const server = await startServer(db, port, { config, changes, orchestrator });
     api = server;
     const url = `http://${HOSTNAME}:${server.port}`;
     lock.setUrl(url);
     console.log(`AOP listening on ${url}`);
     // Before the agents, which reach AOP through it. Always the same port, so a sandbox can allow just that.
     const mcpPort = Number(process.env[TEST_MCP_PORT_ENV] ?? MCP_PORT);
-    const mcp = await startMcpServer(db, mcpPort, { changes, orchestrator }).catch((error: unknown) => {
+    const mcp = await startMcpServer(db, mcpPort, { config, changes, orchestrator }).catch((error: unknown) => {
       if ((error as { code?: string }).code === "EADDRINUSE") throw new McpPortInUse(mcpPort);
       throw error;
     });

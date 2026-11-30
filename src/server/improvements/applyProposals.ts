@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ApplyResult } from "../../shared/improvements/types.js";
 import { isBuiltIn } from "../../shared/stages/isBuiltIn.js";
-import { type AopConfig, loadConfig } from "../config/config.js";
+import type { AopConfig } from "../config/config.js";
 import type { Db } from "../db/db.js";
 import { type ApiError, refused } from "../shared/errors.js";
 import { allowedTarget, isStale, proposalRows, revisionOf } from "./improvements.js";
@@ -18,9 +18,9 @@ import { appendEvent, newId, type Actor } from "../db/records.js";
  */
 export function applyProposals(
   db: Db,
+  config: AopConfig,
   nodeId: string,
   input: { reviewed: { path: string; revision: string }[]; actor: Actor },
-  config: AopConfig = loadConfig(),
 ): ApplyResult {
   if (input.actor !== "human") throw refused("Only a human can save an improvement's proposals to their real files");
   let failure: ApiError | undefined;

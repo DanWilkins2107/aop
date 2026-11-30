@@ -34,13 +34,18 @@ export interface McpHarness extends Harness {
  */
 export async function mcpHarness(overrides: Record<string, string> = {}): Promise<McpHarness> {
   const h = harness(overrides);
-  const app = createMcpApp(createApp(h.db));
+  // Rebuilt when the harness restarts with a new config.
+  let built = { config: h.config(), app: createMcpApp(createApp(h.db, { config: h.config() })) };
+  const mcpApp = () => {
+    if (built.config !== h.config()) built = { config: h.config(), app: createMcpApp(createApp(h.db, { config: h.config() })) };
+    return built.app;
+  };
   const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1${MCP_PATH}`), {
     // No socket: every request goes straight to the app, addressed as a local client's would be.
     fetch: async (url, init) => {
       const headers = new Headers(init?.headers);
       headers.set("host", "127.0.0.1");
-      return app.request(String(url), { ...init, headers });
+      return mcpApp().request(String(url), { ...init, headers });
     },
   });
   const client = new Client({ name: "aop-test", version: "0.0.0" });

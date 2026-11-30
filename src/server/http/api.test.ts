@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.js";
 import { graphsOf, holdersOf, listNodes, startableNodes, type EventView, type MessageRow, type NodeView } from "../nodes/nodes.js";
-import { harness, makeRepo, STAGES_YAML, type Harness } from "../../../test-shared/harness.js";
+import { aopHome } from "../shared/paths.js";
+import { harness, makeRepo, type Harness, writeFiles } from "../../../test-shared/harness.js";
 
 let h: Harness;
 
@@ -352,13 +353,9 @@ types:
     expect(res.body).toMatchObject({ type: "dev", stage: "write_spec", stage_exists: true });
   });
 
-  it("reports an invalid stages.yaml instead of acting on it", async () => {
+  it("keeps to the process it started with when stages.yaml goes bad", async () => {
     const node = await h.create("dev");
-    h.rewriteStages("stages: { broken: { turn: agent } }\ntypes: {}\n");
-    const res = await h.post(node.id, "next", { outcome: "done" });
-    expect(res.status).toBe(422);
-    expect(errorOf(res).details).toContain('stage "broken": agent stage has no prompt');
-    h.rewriteStages(STAGES_YAML);
+    writeFiles(aopHome(), { "stages.yaml": "stages: { broken: { turn: agent } }\ntypes: {}\n" });
     expect((await h.post(node.id, "next", { outcome: "done" })).status).toBe(200);
   });
 });
@@ -707,7 +704,7 @@ describe("blocks helper", () => {
     await h.post(blocker.id, "invalidate", { reason: "x" });
     expect(holdersOf(h.db, held.id)).toEqual([]);
     expect((await h.node(held.id)).blocked_by).toEqual([]);
-    expect(listNodes(h.db, h.projectId).find((node) => node.id === held.id)?.blocked_by).toEqual([]);
+    expect(listNodes(h.db, graphsOf(h.config()), h.projectId).find((node) => node.id === held.id)?.blocked_by).toEqual([]);
     expect(startableNodes(h.db, graphsOf(loadConfig())).map((node) => node.id)).toContain(held.id);
 
     await h.post(blocker.id, "restore");
@@ -763,7 +760,7 @@ describe("routing", () => {
   it("rejects a body that isn't JSON", async () => {
     const node = await h.create("dev");
     const { createApp } = await import("./api.js");
-    const res = await createApp(h.db).request(`/api/nodes/${node.id}/next`, {
+    const res = await createApp(h.db, { config: h.config() }).request(`/api/nodes/${node.id}/next`, {
       method: "POST",
       headers: { host: "localhost" },
       body: "{not json",
@@ -797,7 +794,7 @@ describe("routing", () => {
     const node = await h.create("dev", { body: "<html><script>alert(1)</script></html>" });
     const run = beginRun(h.db, getNodeRow(h.db, node.id), "run-nosniff", logPathFor("run-nosniff"));
     appendToLog(run.log_path, "<html><script>alert(1)</script></html>\n");
-    const app = createApp(h.db);
+    const app = createApp(h.db, { config: h.config() });
     for (const path of [`/api/nodes/${node.id}/context`, `/api/runs/${run.id}/log`]) {
       const res = await app.request(path, { headers: { host: "localhost" } });
       expect(res.status).toBe(200);

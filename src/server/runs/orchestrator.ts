@@ -7,10 +7,10 @@ import type { AgentLimitView, AgentProcessView, ReapResult } from "../../shared/
 import { noCwdLookupEnv } from "../../shared/os/noCwdLookupEnv.js";
 import { headlessCommand, StreamJsonUsage, type OutputFormat } from "./agentOutput.js";
 import { type ChangeFeed, nodesNotice } from "../db/changes.js";
-import { type AopConfig, loadConfig, withConfigSnapshot } from "../config/config.js";
+import type { AopConfig } from "../config/config.js";
 import { buildPrompt } from "./context.js";
 import type { Db } from "../db/db.js";
-import { ConfigError, refused } from "../shared/errors.js";
+import { refused } from "../shared/errors.js";
 import { isFolder } from "./fsUtil.js";
 import {
   getNodeRow,
@@ -20,6 +20,7 @@ import {
   startableBranches,
   startableNodes,
   type BranchRow,
+  type Graphs,
   type NodeRow,
   type NodeView,
   getNode,
@@ -92,6 +93,8 @@ interface ActiveRun {
 }
 
 export interface OrchestratorOptions {
+  /** The config `aop serve` loaded when it started. */
+  config: AopConfig;
   changes: ChangeFeed;
   graceMs?: number;
   reconcileIntervalMs?: number;
@@ -107,6 +110,8 @@ export interface OrchestratorOptions {
  */
 export class Orchestrator {
   private readonly db: Db;
+  private readonly config: AopConfig;
+  private readonly graphs: Graphs;
   private readonly changes: ChangeFeed;
   private readonly graceMs: number;
   private readonly reconcileIntervalMs: number;
@@ -128,6 +133,8 @@ export class Orchestrator {
 
   constructor(db: Db, options: OrchestratorOptions) {
     this.db = db;
+    this.config = options.config;
+    this.graphs = graphsOf(options.config);
     this.changes = options.changes;
     this.graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
     this.reconcileIntervalMs = options.reconcileIntervalMs ?? RECONCILE_INTERVAL_MS;
@@ -191,10 +198,8 @@ export class Orchestrator {
       this.kicked = false;
       if (!this.running || !this.db.open) return;
       try {
-        withConfigSnapshot(() => {
-          this.checkActiveRuns();
-          this.startQueuedNodes();
-        });
+        this.checkActiveRuns();
+        this.startQueuedNodes();
       } catch (error) {
         logFailure(error);
       }
@@ -230,28 +235,20 @@ export class Orchestrator {
   }
 
   private startQueuedNodes(): void {
-    let config: AopConfig;
-    try {
-      config = loadConfig();
-    } catch (error) {
-      // An invalid file means no new agents until it's fixed. The UI shows the problems.
-      if (error instanceof ConfigError) return;
-      throw error;
-    }
-    const graphs = graphsOf(config);
-    for (const node of startableNodes(this.db, graphs)) this.launchIfRoom(node, config);
-    for (const { node, branch } of startableBranches(this.db, graphs)) this.launchIfRoom(node, config, branch);
+    for (const node of startableNodes(this.db, this.graphs)) this.launchIfRoom(node);
+    for (const { node, branch } of startableBranches(this.db, this.graphs)) this.launchIfRoom(node, branch);
   }
 
   /** A node past the limit stays queued, and starts on a later reconcile once an agent has finished. */
-  private launchIfRoom(node: NodeRow, config: AopConfig, branch?: BranchRow): void {
+  private launchIfRoom(node: NodeRow, branch?: BranchRow): void {
     // Runs being stopped count, because their processes are still using the machine.
     if (this.limit !== null && this.active.size >= this.limit) return;
-    if (!this.closingProjects.has(node.project_id)) this.launch(node, config, branch);
+    if (!this.closingProjects.has(node.project_id)) this.launch(node, branch);
   }
 
   /** Starts an agent on the node's own stage, or on one of its branches. */
-  private launch(node: NodeRow, config: AopConfig, branch?: BranchRow): void {
+  private launch(node: NodeRow, branch?: BranchRow): void {
+    const config = this.config;
     const id = newId();
     const { command, format } = headlessCommand(config.agent_session_command);
     let run: RunRow;
@@ -499,7 +496,7 @@ export class Orchestrator {
     const active = this.active.get(runId);
     if (!active) throw refused(`Run ${runId} isn't running`);
     await this.stop(active, "human");
-    return getNode(this.db, active.nodeId);
+    return getNode(this.db, this.graphs, active.nodeId);
   }
 
   /**

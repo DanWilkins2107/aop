@@ -100,34 +100,11 @@ describe("starting", () => {
     expect(w.db.prepare("SELECT count(*) AS n FROM runs WHERE status = 'running'").get()).toEqual({ n: 5 });
   });
 
-  it("starts nothing new while stages.yaml is invalid, and catches up when it's fixed", TIMEOUT, async () => {
+  it("keeps to the process it started with when stages.yaml goes bad", TIMEOUT, async () => {
     w = await world();
-    const before = await w.create(directives("hang"));
-    await w.runStarted(before.id);
-    const stagesFile = join(w.home, "stages.yaml");
-    const created = await w.create(directives(toolCall("next", { outcome: "fixed" })), { stage: "pr_review", type: "dev" });
-    writeFileSync(stagesFile, "not: valid\n");
-    // Direct, because the API won't take stage changes while the file is invalid.
-    w.db.prepare("UPDATE nodes SET stage = 'implement', type = 'hotfix' WHERE id = ?").run(created.id);
-    w.orchestrator.kick();
-    await settle();
-    expect(w.runs(created.id)).toEqual([]);
-    // Stopping a running agent still works while the file is bad.
-    await w.call("POST", `/runs/${w.runs(before.id)[0]!.id}/stop`);
-    expect(claimOf(before.id)).toBe("human");
-
-    writeFileSync(stagesFile, STAGES_YAML);
-    w.orchestrator.kick();
-    await w.atStage(created.id, "done");
-  });
-
-  it("moves a node to failed if a run dies while stages.yaml is invalid", TIMEOUT, async () => {
-    w = await world();
-    const node = await w.create(directives("sleep 2000", "exit 0"));
-    await w.runStarted(node.id);
     writeFileSync(join(w.home, "stages.yaml"), "not: valid\n");
-    await until("failed", () => w.node(node.id).stage === "failed");
-    writeFileSync(join(w.home, "stages.yaml"), STAGES_YAML);
+    const node = await w.create(directives(toolCall("next", { outcome: "fixed" })));
+    await w.atStage(node.id, "done");
   });
 
   it("keeps node text out of the command line", TIMEOUT, async () => {
@@ -202,6 +179,7 @@ describe("how a run ends", () => {
   it("a command that doesn't exist fails the run, with the shell's error in the log", TIMEOUT, async () => {
     w = await world();
     writeFileSync(join(w.home, "config.yaml"), "agent_session_command: aop-no-such-command-anywhere\nstages: ./stages.yaml\n");
+    await w.restartOrchestrator();
     const node = await w.create("");
     await w.atStage(node.id, "failed");
     const [run] = await w.runsEnded(node.id);
@@ -217,6 +195,7 @@ describe("how a run ends", () => {
       const marker = w.file("planted-ran");
       writeFileSync(join(w.repo, "aop-planted-agent.cmd"), `@echo ran> "${marker}"\r\n`);
       writeFileSync(join(w.home, "config.yaml"), "agent_session_command: aop-planted-agent\nstages: ./stages.yaml\n");
+      await w.restartOrchestrator();
       const node = await w.create("");
       await w.atStage(node.id, "failed");
       expect(existsSync(marker)).toBe(false);
@@ -257,6 +236,7 @@ describe("how a run ends", () => {
     w = await world();
     // Long enough for a loaded machine to start the agent and its child before the timeout kills it.
     writeFileSync(join(w.home, "config.yaml"), readFileSync(join(w.home, "config.yaml"), "utf8").replace("agent_timeout_minutes: 5", "agent_timeout_minutes: 0.1"));
+    await w.restartOrchestrator();
     const node = await w.create(directives(`pid ${w.file("agent.pid")}`, `child ${w.file("child.pid")}`, "hang"));
     const pid = await w.pidFrom("agent.pid");
     const child = await w.pidFrom("child.pid");
@@ -290,6 +270,7 @@ describe("stopping", () => {
     w = await world({ graceMs: 2_500 });
     // Two agent stages in a row, so a second `next` would be accepted if it weren't for the guard.
     writeFileSync(join(w.home, "stages.yaml"), STAGES_YAML.replace("implement:   { next: { fixed: done, to_nightly: nightly } }", "implement:   { next: { fixed: write_spec } }\n      write_spec:  { next: { again: done } }"));
+    await w.restartOrchestrator({ graceMs: 2_500 });
     const node = await w.create(
       directives(
         `ifnot Stage: write_spec :: pid ${w.file("agent.pid")}`,

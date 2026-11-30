@@ -1,10 +1,10 @@
 import type { SteerSession } from "../../shared/runs/types.js";
-import { loadConfig } from "../config/config.js";
+import type { AopConfig } from "../config/config.js";
 import type { Db } from "../db/db.js";
 import { refused } from "../shared/errors.js";
 import { isFolder } from "./fsUtil.js";
 import { steerSessionFor } from "../nodes/claims.js";
-import { claim, getNodeRow } from "../nodes/nodes.js";
+import { claim, getNodeRow, graphsOf } from "../nodes/nodes.js";
 import { nodeStartPath } from "../projects/projects.js";
 
 /**
@@ -12,9 +12,8 @@ import { nodeStartPath } from "../projects/projects.js";
  * the human's terminal. A claim the human already holds is fine, so a session can be reopened, and
  * keeps its steer ID.
  */
-export function prepareSteer(db: Db, nodeId: string, input: { no_sandbox: boolean }): SteerSession {
+export function prepareSteer(db: Db, config: AopConfig, nodeId: string, input: { no_sandbox: boolean }): SteerSession {
   const node = getNodeRow(db, nodeId);
-  const config = loadConfig();
 
   const command = input.no_sandbox ? config.out_of_sandbox_command : config.agent_session_command;
   if (command === undefined) {
@@ -28,7 +27,7 @@ export function prepareSteer(db: Db, nodeId: string, input: { no_sandbox: boolea
   if (run) throw refused(`Can't steer: agent run ${run.id} holds this node`);
 
   const steerId = db.transaction(() => {
-    claim(db, nodeId, { actor: "human" });
+    claim(db, graphsOf(config), nodeId, { actor: "human" });
     return steerSessionFor(db, nodeId);
   })();
   return { node_id: nodeId, command, cwd, steer_id: steerId };

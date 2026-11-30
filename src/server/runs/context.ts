@@ -1,12 +1,10 @@
 // The text agents read: what the `context` tool returns for a node, and the prompt each launched agent gets on stdin.
 
-import { readFileSync } from "node:fs";
-import { allPromptFiles, type AopConfig, loadConfig } from "../config/config.js";
+import { allPromptFiles, type AopConfig } from "../config/config.js";
 import type { Db } from "../db/db.js";
-import { ConfigError } from "../shared/errors.js";
 import { relative } from "node:path";
 import { canonicalPath, getImprovement, listProposals } from "../improvements/improvements.js";
-import { branchOfRun, currentGraphs, getNode, graphFor, graphsOf, listLinks, listMessages, type NodeRow } from "../nodes/nodes.js";
+import { branchOfRun, getNode, graphFor, graphsOf, listLinks, listMessages, type Graphs, type NodeRow } from "../nodes/nodes.js";
 import { isWithin } from "../shared/paths.js";
 import { getProject } from "../projects/projects.js";
 
@@ -59,11 +57,12 @@ function section(title: string, body: string[]): string[] {
  * of every launched agent includes the same text, with its run ID, so this is the one place that
  * writes it.
  */
-export function nodeContext(db: Db, nodeId: string, runId?: string): string {
-  const node = getNode(db, nodeId);
+export function nodeContext(db: Db, config: AopConfig, nodeId: string, runId?: string): string {
+  const graphs = graphsOf(config);
+  const node = getNode(db, graphs, nodeId);
   const where = node.kind === "improvement" ? "none. This is an improvement to how agents work" : getProject(db, node.project_id).name;
 
-  const branch = runBranch(db, node, runId);
+  const branch = runBranch(db, graphs, node, runId);
   const moves = movingOn(node, branch);
 
   const messages = listMessages(db, nodeId).map(
@@ -93,7 +92,7 @@ export function nodeContext(db: Db, nodeId: string, runId?: string): string {
     ...section("Description", node.body === "" ? [] : [node.body]),
     ...section("Messages, oldest first", messages),
     ...section("Links", listLinks(db, nodeId).map((link) => `- ${link.kind}: ${link.url}`)),
-    ...(node.kind === "improvement" ? improvementSections(db, nodeId) : []),
+    ...(node.kind === "improvement" ? improvementSections(db, config, nodeId) : []),
     ...section("Moving on", moves),
   ]
     .join("\n")
@@ -134,11 +133,11 @@ function movingOn(node: ReturnType<typeof getNode>, branch: ReturnType<typeof br
 }
 
 /** The branch `runId` works on this node, if it's one of the node's branch runs. */
-function runBranch(db: Db, node: NodeRow, runId: string | undefined): ReturnType<typeof branchOfRun> {
+function runBranch(db: Db, graphs: Graphs, node: NodeRow, runId: string | undefined): ReturnType<typeof branchOfRun> {
   if (runId === undefined) return undefined;
   const run = db.prepare("SELECT branch_id FROM runs WHERE id = ? AND node_id = ? AND status = 'running'").get(runId, node.id) as { branch_id: string | null } | undefined;
   if (run?.branch_id == null) return undefined;
-  return branchOfRun(db, graphFor(currentGraphs(), node), node, run.branch_id);
+  return branchOfRun(db, graphFor(graphs, node), node, run.branch_id);
 }
 
 const LOAD_SKILLS =
@@ -150,15 +149,8 @@ function promptStage(node: NodeRow): string {
 }
 
 /** Where an improvement came from, what it may change, and what it proposes so far. */
-function improvementSections(db: Db, nodeId: string): string[] {
-  let config: AopConfig;
-  try {
-    config = loadConfig();
-  } catch (error) {
-    if (error instanceof ConfigError) return section("What can change", ["Unknown while the AOP config is invalid."]);
-    throw error;
-  }
-  const improvement = getImprovement(db, nodeId, config);
+function improvementSections(db: Db, config: AopConfig, nodeId: string): string[] {
+  const improvement = getImprovement(db, config, nodeId);
   const source = improvement.source;
   const prompts = allPromptFiles(config);
   const repo = config.improvementsRepo === null ? null : canonicalPath(config.improvementsRepo);
@@ -187,15 +179,16 @@ function improvementSections(db: Db, nodeId: string): string[] {
     ]),
     ...section(
       "Proposed changes",
-      listProposals(db, nodeId, config).map((p) => `- ${p.path} (${p.current === null ? "new file" : "changes the file"}, last by ${p.updated_by}${inRepo(p.path)})`),
+      listProposals(db, config, nodeId).map((p) => `- ${p.path} (${p.current === null ? "new file" : "changes the file"}, last by ${p.updated_by}${inRepo(p.path)})`),
     ),
   ];
 }
 
-/** Everything a launched agent gets on stdin, with its branch's stage prompt on a branch. Throws if the stage's prompt can't be read. */
+/** Everything a launched agent gets on stdin, with its branch's stage prompt on a branch, as read when the config was loaded. */
 export function buildPrompt(db: Db, config: AopConfig, node: NodeRow, runId: string, branchStage?: string): string {
   const stage = branchStage ?? promptStage(node);
   const promptFile = graphFor(graphsOf(config), node).stages.get(stage)?.prompt;
-  if (promptFile === undefined) throw new Error(`Stage "${stage}" has no prompt in its process file`);
-  return [LOAD_SKILLS, nodeContext(db, node.id, runId), readFileSync(promptFile, "utf8").trimEnd()].join("\n\n") + "\n";
+  const prompt = promptFile === undefined ? undefined : config.prompts.get(promptFile);
+  if (prompt === undefined) throw new Error(`Stage "${stage}" has no prompt in its process file`);
+  return [LOAD_SKILLS, nodeContext(db, config, node.id, runId), prompt.trimEnd()].join("\n\n") + "\n";
 }

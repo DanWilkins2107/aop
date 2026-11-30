@@ -10,7 +10,7 @@ import { getNodeRow } from "./nodeCore.js";
 
 export type { EventView, MessageRow, NodeRow, NodeView };
 
-export { currentGraphs, getNodeRow, graphFor, graphsOf, turnOf, type Graphs } from "./nodeCore.js";
+export { getNodeRow, graphFor, graphsOf, turnOf, type Graphs } from "./nodeCore.js";
 export { getNode, holdersOf, listNodes, startableNodes, viewsOf } from "./nodeViews.js";
 export {
   answer,

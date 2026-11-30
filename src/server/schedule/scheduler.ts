@@ -1,12 +1,11 @@
 import type { Cron } from "croner";
 import { type ChangeFeed, nodesNotice } from "../db/changes.js";
-import { loadConfig, withConfigSnapshot } from "../config/config.js";
+import type { AopConfig } from "../config/config.js";
 import type { EventKind } from "../../shared/events/types.js";
 import type { ScheduleSkip } from "../../shared/schedule/types.js";
 import { FINISHED_STAGES } from "../../shared/stages/finishedStages.js";
 import { parseCron } from "../shared/cron.js";
 import type { Db } from "../db/db.js";
-import { ConfigError } from "../shared/errors.js";
 import { createNode, getNodeRow, graphFor, graphsOf, holdersOf, type Graphs, type NodeRow } from "../nodes/nodes.js";
 import { appendEvent } from "../db/records.js";
 
@@ -21,6 +20,8 @@ export const SKIP_EVENT = "scheduled_run_skipped" satisfies EventKind;
 const SCHEDULE_EVENT = "schedule_changed" satisfies EventKind;
 
 export interface SchedulerOptions {
+  /** The config `aop serve` loaded when it started. */
+  config: AopConfig;
   changes: ChangeFeed;
   /** Defaults to the system clock. Tests pass their own. */
   now?: () => Date;
@@ -40,6 +41,7 @@ export type TickResult = { nodeId: string; dueAt: string } & (
  */
 export class Scheduler {
   private readonly db: Db;
+  private readonly graphs: Graphs;
   private readonly changes: ChangeFeed;
   private readonly now: () => Date;
   private readonly maxSleepMs: number;
@@ -50,6 +52,7 @@ export class Scheduler {
 
   constructor(db: Db, options: SchedulerOptions) {
     this.db = db;
+    this.graphs = graphsOf(options.config);
     this.changes = options.changes;
     this.now = options.now ?? (() => new Date());
     this.maxSleepMs = options.maxSleepMs ?? MAX_SLEEP_MS;
@@ -75,14 +78,12 @@ export class Scheduler {
 
   private wake(): void {
     if (!this.running || !this.db.open) return;
-    withConfigSnapshot(() => {
-      try {
-        this.tick();
-      } catch (error) {
-        console.error(error);
-      }
-      this.arm();
-    });
+    try {
+      this.tick();
+    } catch (error) {
+      console.error(error);
+    }
+    this.arm();
   }
 
   /** Sleeps until the soonest due slot, or the longest sleep. */
@@ -103,14 +104,6 @@ export class Scheduler {
 
   /** Handles every node that's due now. Public so tests can drive it with their own clock. */
   tick(): TickResult[] {
-    let graphs: Graphs;
-    try {
-      graphs = graphsOf(loadConfig());
-    } catch (error) {
-      // As with agents, an invalid stages.yaml means nothing new starts until it's fixed.
-      if (error instanceof ConfigError) return [];
-      throw error;
-    }
     const now = this.now();
     const results: TickResult[] = [];
     this.ticking = true;
@@ -118,7 +111,7 @@ export class Scheduler {
       for (const node of this.scheduledNodes()) {
         const due = this.lastDueSlot(node, now);
         if (due === null) continue;
-        const result = this.db.transaction(() => this.handle(graphs, node.id, due))();
+        const result = this.db.transaction(() => this.handle(node.id, due))();
         if (result !== null) results.push(result);
       }
     } finally {
@@ -191,10 +184,10 @@ export class Scheduler {
   }
 
   /** Fires the node for one slot, or logs why not. Runs in a transaction. */
-  private handle(graphs: Graphs, nodeId: string, due: Date): TickResult | null {
+  private handle(nodeId: string, due: Date): TickResult | null {
     const node = getNodeRow(this.db, nodeId);
     if (node.stage !== "scheduled") return null;
-    const graph = graphFor(graphs, node);
+    const graph = graphFor(this.graphs, node);
     const dueAt = due.toISOString();
     const skip = (detail: ScheduleSkip): TickResult => {
       appendEvent(this.db, node.id, "system", SKIP_EVENT, { due_at: dueAt, ...detail });
@@ -224,7 +217,7 @@ export class Scheduler {
 
     let childId: string;
     try {
-      childId = createNode(this.db, node.project_id, {
+      childId = createNode(this.db, this.graphs, node.project_id, {
         type,
         stage,
         title: node.title,

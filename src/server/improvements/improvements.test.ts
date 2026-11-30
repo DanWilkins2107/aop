@@ -13,7 +13,7 @@ import type { ApiErrorBody } from "../../shared/http/types.js";
 import type { ApplyResult, ImprovementDetail, ImprovementsList, ImprovementView, ProposalView } from "../../shared/improvements/types.js";
 import type { MessageRow } from "../../shared/nodes/types.js";
 import type { ProjectRow } from "../../shared/projects/types.js";
-import { CONFIG_YAML, harness, writeFiles, type Harness } from "../../../test-shared/harness.js";
+import { CONFIG_YAML, harness, makeHome, writeFiles, type Harness } from "../../../test-shared/harness.js";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const defaultFile = (path: string) => readFileSync(join(ROOT, "defaults", path), "utf8");
@@ -144,6 +144,7 @@ describe("listing", () => {
 
   it("is off, and says how to turn it on, without improvement_stages", async () => {
     writeFiles(aopHome(), { "config.yaml": CONFIG_YAML });
+    h.restart();
     const list = (await h.call<ImprovementsList>("GET", "/api/improvements")).body;
     expect(list).toMatchObject({ enabled: false, improvements: [] });
     expect(list.note).toContain("improvement_stages");
@@ -161,13 +162,13 @@ describe("the improvement pipeline", () => {
   });
 
   it("reports problems in the improvement file by name", () => {
-    h = harness({ ...ON, "improvement_stages.yaml": "start: nowhere\nstages: {}\ntypes: {}\n" });
-    expect(() => loadConfig()).toThrow(/improvement_stages\.yaml: start "nowhere" is not a type/);
+    const home = makeHome({ ...ON, "improvement_stages.yaml": "start: nowhere\nstages: {}\ntypes: {}\n" });
+    expect(() => loadConfig(home)).toThrow(/improvement_stages\.yaml: start "nowhere" is not a type/);
   });
 
   it("refuses an improvements_path that is AOP_HOME", () => {
-    h = harness({ ...ON, "config.yaml": `${CONFIG_YAML}improvements_path: .\n` });
-    expect(() => loadConfig()).toThrow(/improvements_path/);
+    const home = makeHome({ ...ON, "config.yaml": `${CONFIG_YAML}improvements_path: .\n` });
+    expect(() => loadConfig(home)).toThrow(/improvements_path/);
   });
 
   it("hides and refuses Raise PR unless the improvements folder is in a git repo", async () => {
@@ -179,6 +180,7 @@ describe("the improvement pipeline", () => {
     expect((await h.post(improvement.node.id, "next", { outcome: "raise_pr" })).status).toBe(409);
 
     mkdirSync(join(skills(), ".git"));
+    h.restart();
     const withGit = (await h.node(improvement.node.id)).available_outcomes.map((o) => o.outcome);
     expect(withGit).toEqual(["raise_pr", "redraft"]);
   });
@@ -188,7 +190,7 @@ describe("the improvement pipeline", () => {
     const message = await sourceMessage("Too many tests.");
     const improvement = await capture({ body: "x", source_message_id: message.id });
     expect(nodeStartPath(h.db, improvement.node, loadConfig())).toBe(skills());
-    const context = nodeContext(h.db, improvement.node.id);
+    const context = nodeContext(h.db, h.config(), improvement.node.id);
     expect(context).toContain("## Source message");
     expect(context).toContain("Too many tests.");
     expect(context).toContain(`Files inside ${skills()}`);
@@ -197,13 +199,12 @@ describe("the improvement pipeline", () => {
   });
 
   it("tells the agent where each proposal is in the repo, for a PR's worktree", async () => {
-    h = harness(ON);
-    mkdirSync(join(skills(), ".git"));
+    h = harness({ ...ON, "skills/.git/HEAD": "" });
     const { node } = await capture({ body: "x" });
     const prompt = join(aopHome(), "prompts", "implement.md");
     await propose(node.id, skill(), "New.\n");
     await propose(node.id, prompt, "Prompt.\n");
-    const context = nodeContext(h.db, node.id);
+    const context = nodeContext(h.db, h.config(), node.id);
     expect(context).toContain(`That folder is in the git repo ${skills()}.`);
     expect(context).toContain(`- ${skill()} (changes the file, last by agent; in the repo at write-tests/SKILL.md)`);
     expect(context).toContain(`- ${prompt} (changes the file, last by agent; outside the repo)`);
@@ -211,12 +212,12 @@ describe("the improvement pipeline", () => {
 
   it("says on the process page when the pipeline still sends improvements to an agent to be saved", () => {
     h = harness(ON);
-    expect(describeProcess().improvement_notes).toEqual([]);
+    expect(describeProcess(h.config()).improvement_notes).toEqual([]);
     const old = defaultFile("improvement_stages.yaml")
       .replace("raise_pr:      { turn: agent,", "save_locally:  { turn: agent, color: \"#12b886\", prompt: ./prompts/raise_pr.md }\n  raise_pr:      { turn: agent,")
       .replace("redraft: draft_change } }", "save_locally: save_locally, redraft: draft_change } }\n      save_locally:  { next: { done: done } }");
     writeFiles(aopHome(), { "improvement_stages.yaml": old });
-    const view = describeProcess();
+    const view = describeProcess(loadConfig());
     expect(view.problems).toEqual([]);
     expect(view.improvement_notes).toHaveLength(1);
     expect(view.improvement_notes[0]).toMatch(/still has the agent stage "save_locally"/);
@@ -330,7 +331,7 @@ describe("proposals", () => {
 
 describe("saving locally", () => {
   beforeEach(() => {
-    h = harness(ON);
+    h = harness({ ...ON, "skills/.git/HEAD": "" });
   });
 
   it("writes the reviewed proposals to their real files and finishes the improvement, in one human action", async () => {
@@ -377,7 +378,6 @@ describe("saving locally", () => {
     expect((await save(node.id, { actor: "agent" })).status).toBe(409);
     expect((await save(node.id, { actor: "system" })).status).toBe(409);
 
-    mkdirSync(join(skills(), ".git"));
     expect((await h.post(node.id, "next", { outcome: "raise_pr", actor: "human" })).status).toBe(200);
     expect((await save(node.id)).status).toBe(409);
 
@@ -399,7 +399,6 @@ describe("saving locally", () => {
   });
 
   it("no longer accepts into, or a body that doesn't say what was reviewed", async () => {
-    mkdirSync(join(skills(), ".git"));
     const worktree = mkdtempSync(join(aopHome(), "worktree-"));
     mkdirSync(join(worktree, ".git"));
     const { node } = await capture({ body: "x" });
@@ -451,6 +450,7 @@ describe("saving locally", () => {
     await toReview(node.id);
     // The prompt is no longer one, because the process stopped using it.
     writeFiles(aopHome(), { "stages.yaml": readFileSync(join(aopHome(), "stages.yaml"), "utf8").replace("./prompts/implement.md", "./prompts/write_spec.md") });
+    h.restart();
     expect((await save(node.id)).status).toBe(400);
     expect(readFileSync(skill(), "utf8")).toBe("Old skill.\n");
     expect((await h.node(node.id)).stage).toBe("review_change");
@@ -475,7 +475,6 @@ describe("saving locally", () => {
   it("is how a human saves an improvement left at an agent stage by an older pipeline, after moving it back", async () => {
     const { node } = await capture({ body: "x" });
     await propose(node.id, skill(), "New.\n");
-    mkdirSync(join(skills(), ".git"));
     await toReview(node.id);
     await h.post(node.id, "next", { outcome: "raise_pr", actor: "human" });
     expect((await save(node.id)).status).toBe(409);
@@ -578,7 +577,7 @@ describe("change notices", () => {
     const changes = new ChangeFeed();
     const heard: ChangeNotice[] = [];
     changes.subscribe((notice) => heard.push(notice));
-    const app = createApp(h.db, { changes });
+    const app = createApp(h.db, { config: h.config(), changes });
     const send = async (method: string, path: string, body: unknown) => {
       const res = await app.request(path, { method, headers: { host: "localhost:4317" }, body: JSON.stringify(body) });
       expect(res.status, await res.clone().text()).toBeLessThan(300);

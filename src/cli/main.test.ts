@@ -33,6 +33,7 @@ describe("the aop entry point", () => {
     // Stands in for the interactive tool, and never is one.
     const session = `${JSON.stringify(process.execPath)} -e "process.exit(7)"`;
     writeFileSync(join(w.home, "config.yaml"), `agent_session_command: ${JSON.stringify(session)}\nstages: ./stages.yaml\n`);
+    await w.restartOrchestrator();
     expect((await aop(["steer", node.id], { AOP_URL: w.url })).code).toBe(7);
   });
 });

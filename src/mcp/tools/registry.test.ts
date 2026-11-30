@@ -167,6 +167,7 @@ describe("saving an improvement, as seen from the MCP tools", () => {
   it("writes no real file through any tool at any stage, including raise_pr", async () => {
     const m = await mcpHarness(IMPROVEMENTS);
     mkdirSync(join(skills(), ".git"));
+    m.restart();
     const { node } = (await m.call<ImprovementView>("POST", "/api/improvements", { body: "x" })).body;
     const files = () => [readFileSync(skill(), "utf8"), readdirSync(skills()).toSorted()];
 

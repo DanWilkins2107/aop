@@ -6,7 +6,7 @@ import type { Db } from "../db/db.js";
 import type { HolderVia, NodeRow, NodeView } from "../../shared/nodes/types.js";
 import { NON_BLOCKING_STAGES } from "../../shared/stages/nonBlockingStages.js";
 import { runsBranches } from "../stages/stages.js";
-import { availableOutcomes, currentGraphs, getNodeRow, graphFor, stageIsLive, turnOf, type Graphs } from "./nodeCore.js";
+import { availableOutcomes, getNodeRow, graphFor, stageIsLive, turnOf, type Graphs } from "./nodeCore.js";
 
 /** Invalidated ancestors of a node. Derived at read time; being invalidated by a parent is never stored. */
 function invalidatedAncestors(db: Db, nodeId: string): string[] {
@@ -193,8 +193,8 @@ function deriveView(graphs: Graphs, node: NodeRow, holders: Holder[], latestRun:
   };
 }
 
-export function getNode(db: Db, id: string): NodeView {
-  return viewOf(db, currentGraphs(), id);
+export function getNode(db: Db, graphs: Graphs, id: string): NodeView {
+  return viewOf(db, graphs, id);
 }
 
 /**
@@ -208,8 +208,7 @@ export function viewOf(db: Db, graphs: Graphs, id: string): NodeView {
 }
 
 /** Every node in a project, each as `getNode` shows it, from a handful of queries for the whole project. */
-export function listNodes(db: Db, projectId: string): NodeView[] {
-  const graphs = currentGraphs();
+export function listNodes(db: Db, graphs: Graphs, projectId: string): NodeView[] {
   const rows = db.prepare("SELECT * FROM nodes WHERE project_id = ? ORDER BY rowid").all(projectId) as NodeRow[];
   return viewsIn(db, rows, rows, [projectId], graphs);
 }
@@ -218,7 +217,7 @@ export function listNodes(db: Db, projectId: string): NodeView[] {
  * Views of rows the caller already has, each as `getNode` shows it, reading the process files once and
  * the holders and latest runs of all their projects in a handful of queries.
  */
-export function viewsOf(db: Db, rows: NodeRow[], graphs: Graphs = currentGraphs()): NodeView[] {
+export function viewsOf(db: Db, rows: NodeRow[], graphs: Graphs): NodeView[] {
   if (rows.length === 0) return [];
   // A holder can be any node in the project, so read every node of those projects.
   const projectIds = [...new Set(rows.map((node) => node.project_id))];

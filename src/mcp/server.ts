@@ -2,14 +2,12 @@
 // localhost port, so a sandboxed agent can be given that port and nothing else. Stateless: no
 // sessions or tokens. Every tool that acts on a node names it, and every write names its run.
 
-import type { Server } from "node:http";
-import { serve } from "@hono/node-server";
 import { StreamableHTTPTransport } from "@hono/mcp";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Hono } from "hono";
 import { type AppOptions, createApp } from "../server/http/api.js";
 import type { Db } from "../server/db/db.js";
-import { HOSTNAME, type RunningServer } from "../server/http/server.js";
+import { type RunningServer, serveApp } from "../server/http/server.js";
 import { toolApi } from "./shared/toolApi.js";
 import { REGISTRY } from "./tools/registry.js";
 
@@ -52,24 +50,6 @@ export function createMcpApp(api: Hono): Hono {
 }
 
 /** Serves the MCP endpoint on localhost only, over its own copy of the API app. Pass port 0 for any free port. */
-export function startMcpServer(db: Db, port: number, options: AppOptions = {}): Promise<RunningServer> {
-  const app = createMcpApp(createApp(db, options));
-  return new Promise((resolve, reject) => {
-    // serve() makes an http.Server unless given another createServer.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const server = serve({ fetch: app.fetch, hostname: HOSTNAME, port }, (info) => {
-      resolve({
-        port: info.port,
-        close: () =>
-          new Promise((done, fail) => {
-            server.close((e) => {
-              if (e === undefined) done();
-              else fail(e);
-            });
-            server.closeAllConnections();
-          }),
-      });
-    }) as Server;
-    server.once("error", reject);
-  });
+export function startMcpServer(db: Db, port: number, options: AppOptions): Promise<RunningServer> {
+  return serveApp(createMcpApp(createApp(db, options)), port);
 }

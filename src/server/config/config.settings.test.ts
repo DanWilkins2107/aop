@@ -84,22 +84,25 @@ describe("reading the config over the API", () => {
 
   it("shows an unset command as null and defaults filled in", async () => {
     writeFiles(aopHome(), { "config.yaml": "agent_session_command: s\nstages: ./stages.yaml\n" });
+    h.restart();
     const { settings } = (await h.call<ConfigView>("GET", "/api/config")).body;
     expect(settings).toMatchObject({ out_of_sandbox_command: null, agent_timeout_minutes: 60 });
   });
 
-  it("still answers while the config is invalid, listing the problems", async () => {
-    h.rewriteStages("not: valid\n");
+  it("shows the config it started with, until it restarts", async () => {
+    writeFiles(aopHome(), { "config.yaml": CONFIG_YAML.replace("out_of_sandbox_command: claude", "out_of_sandbox_command: other") });
+    expect((await h.call<ConfigView>("GET", "/api/config")).body.settings?.out_of_sandbox_command).toBe("claude");
+    h.restart();
+    expect((await h.call<ConfigView>("GET", "/api/config")).body.settings?.out_of_sandbox_command).toBe("other");
+  });
+
+  it("keeps answering with that config when a file goes bad", async () => {
+    writeFiles(aopHome(), { "stages.yaml": "not: valid\n" });
     const res = await h.call<ConfigView>("GET", "/api/config");
     expect(res.status).toBe(200);
     expect(res.body.config_path).toBe(configPath());
-    expect(res.body.settings).toBeNull();
-    expect(res.body.problems.length).toBeGreaterThan(0);
-  });
-
-  it("re-reads the file each time", async () => {
-    writeFiles(aopHome(), { "config.yaml": CONFIG_YAML.replace("out_of_sandbox_command: claude", "out_of_sandbox_command: other") });
-    expect((await h.call<ConfigView>("GET", "/api/config")).body.settings?.out_of_sandbox_command).toBe("other");
+    expect(res.body.settings?.agent_session_command).toBe("sandboxed-claude");
+    expect(res.body.problems).toEqual([]);
   });
 });
 

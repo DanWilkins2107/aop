@@ -4,10 +4,10 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import type { ImprovementDetail, ImprovementsList, ImprovementSource, ImprovementView, ProposalView } from "../../shared/improvements/types.js";
 import type { MessageRow, NodeRow } from "../../shared/nodes/types.js";
 import { FINISHED_STAGES } from "../../shared/stages/finishedStages.js";
-import { allPromptFiles, type AopConfig, loadConfig } from "../config/config.js";
+import { allPromptFiles, type AopConfig } from "../config/config.js";
 import type { Db } from "../db/db.js";
 import { ApiError, badRequest, notFound, refused } from "../shared/errors.js";
-import { createNode, getNode, getNodeRow, viewsOf } from "../nodes/nodes.js";
+import { createNode, getNode, getNodeRow, graphsOf, viewsOf } from "../nodes/nodes.js";
 import { aopHome, configPath, dbPath, isWithin } from "../shared/paths.js";
 import { ensureImprovementsProject, IMPROVEMENTS_PROJECT_ID } from "../projects/projects.js";
 import { appendEvent, newId, now, type Actor } from "../db/records.js";
@@ -55,6 +55,7 @@ const cut = (text: string, length: number) => {
 /** Captures an improvement, from a message or from nothing. It enters the improvement pipeline at its start. */
 export function createImprovement(
   db: Db,
+  config: AopConfig,
   input: { body: string; source_message_id?: string | undefined; actor: Actor },
 ): ImprovementView {
   const body = input.body.trim();
@@ -71,7 +72,7 @@ export function createImprovement(
 
   const nodeId = db.transaction(() => {
     ensureImprovementsProject(db);
-    const node = createNode(db, IMPROVEMENTS_PROJECT_ID, { title: titleFrom(body), body, actor: input.actor }, "improvement");
+    const node = createNode(db, graphsOf(config), IMPROVEMENTS_PROJECT_ID, { title: titleFrom(body), body, actor: input.actor, kind: "improvement" });
     db.prepare(
       `INSERT INTO improvements (id, created_at, node_id, source_node_id, source_message_id, source_excerpt, source_node_title)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -96,7 +97,7 @@ export function createImprovement(
     }
     return node.id;
   })();
-  return improvementView(db, nodeId);
+  return improvementView(db, config, nodeId);
 }
 
 function improvementRow(db: Db, nodeId: string): ImprovementRow {
@@ -126,17 +127,18 @@ function sourceOf(db: Db, row: ImprovementRow): ImprovementSource | null {
 const proposalCount = (db: Db, nodeId: string) =>
   (db.prepare("SELECT count(*) AS n FROM proposals WHERE node_id = ?").get(nodeId) as { n: number }).n;
 
-function improvementView(db: Db, nodeId: string): ImprovementView {
+function improvementView(db: Db, config: AopConfig, nodeId: string): ImprovementView {
   const row = improvementRow(db, nodeId);
-  return { node: getNode(db, nodeId), source: sourceOf(db, row), proposal_count: proposalCount(db, nodeId) };
+  return { node: getNode(db, graphsOf(config), nodeId), source: sourceOf(db, row), proposal_count: proposalCount(db, nodeId) };
 }
 
 /** The Improvements tab: every improvement, newest first. */
-export function listImprovements(db: Db, config: AopConfig = loadConfig()): ImprovementsList {
+export function listImprovements(db: Db, config: AopConfig): ImprovementsList {
   const rows = db.prepare("SELECT * FROM improvements ORDER BY rowid DESC").all() as ImprovementRow[];
   const nodes = viewsOf(
     db,
     rows.map((row) => getNodeRow(db, row.node_id)),
+    graphsOf(config),
   );
   return {
     enabled: config.improvementGraph !== null,
@@ -152,9 +154,9 @@ export function listImprovements(db: Db, config: AopConfig = loadConfig()): Impr
   };
 }
 
-export function getImprovement(db: Db, nodeId: string, config: AopConfig = loadConfig()): ImprovementDetail {
+export function getImprovement(db: Db, config: AopConfig, nodeId: string): ImprovementDetail {
   return {
-    ...improvementView(db, nodeId),
+    ...improvementView(db, config, nodeId),
     improvements_dir: config.improvementsDir,
     raise_pr_available: config.improvementsRepo !== null,
   };
@@ -251,7 +253,7 @@ export function proposalRows(db: Db, nodeId: string): ProposalRow[] {
 }
 
 /** Every proposed file, with what's in the real file now. */
-export function listProposals(db: Db, nodeId: string, config: AopConfig = loadConfig()): ProposalView[] {
+export function listProposals(db: Db, config: AopConfig, nodeId: string): ProposalView[] {
   improvementRow(db, nodeId);
   return proposalRows(db, nodeId).map((row) => ({
     id: row.id,
@@ -278,11 +280,11 @@ function storedPath(db: Db, nodeId: string, path: string): string {
 }
 
 /** An improvement whose proposals can change now, by this actor. */
-function assertCanPropose(db: Db, nodeId: string, actor: Actor): NodeRow {
+function assertCanPropose(db: Db, config: AopConfig, nodeId: string, actor: Actor): NodeRow {
   const node = getNodeRow(db, nodeId);
   if (node.kind !== "improvement") throw refused("Only improvements have proposals");
   if (CLOSED_STAGES.includes(node.stage)) throw refused(`Can't change proposals: the improvement is ${node.stage}`);
-  if (actor === "agent" && getNode(db, nodeId).turn !== "agent") {
+  if (actor === "agent" && getNode(db, graphsOf(config), nodeId).turn !== "agent") {
     throw refused(`Stage "${node.stage}" is a human turn, so an agent can't change the proposals`);
   }
   return node;
@@ -291,14 +293,14 @@ function assertCanPropose(db: Db, nodeId: string, actor: Actor): NodeRow {
 /** Stores what a file should become. Never touches the file itself. */
 export function propose(
   db: Db,
+  config: AopConfig,
   nodeId: string,
   input: { path: string; content: string; actor: Actor },
-  config: AopConfig = loadConfig(),
 ): ProposalView {
   const actor = input.actor === "agent" ? "agent" : "human";
   const target = allowedTarget(config, input.path);
   const path = db.transaction(() => {
-    assertCanPropose(db, nodeId, input.actor);
+    assertCanPropose(db, config, nodeId, input.actor);
     const path = storedPath(db, nodeId, target);
     const at = now();
     // Every save, by agent or human, is based on the file as it is now.
@@ -311,15 +313,15 @@ export function propose(
     appendEvent(db, nodeId, input.actor, "proposal_saved", { path });
     return path;
   })();
-  const saved = listProposals(db, nodeId, config).find((proposal) => proposal.path === path);
+  const saved = listProposals(db, config, nodeId).find((proposal) => proposal.path === path);
   if (!saved) throw new Error(`Proposal for ${path} wasn't saved`);
   return saved;
 }
 
-export function withdraw(db: Db, nodeId: string, input: { path: string; actor: Actor }): { path: string } {
+export function withdraw(db: Db, config: AopConfig, nodeId: string, input: { path: string; actor: Actor }): { path: string } {
   if (!isAbsolute(input.path)) throw notAllowed(`The path must be a full path: ${input.path}`);
   const path = db.transaction(() => {
-    assertCanPropose(db, nodeId, input.actor);
+    assertCanPropose(db, config, nodeId, input.actor);
     const path = storedPath(db, nodeId, canonicalPath(input.path));
     const removed = db.prepare("DELETE FROM proposals WHERE node_id = ? AND path = ?").run(nodeId, path);
     if (removed.changes === 0) throw notFound(`No proposal for ${path}`);

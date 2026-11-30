@@ -14,7 +14,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { apiPaths } from "../../shared/http/apiPaths.js";
 import { API_PREFIX } from "../../shared/http/apiPrefix.js";
 import type { ApiErrorBody, ApiErrorCode } from "../../shared/http/types.js";
-import { withConfigSnapshot } from "../config/config.js";
+import type { AopConfig } from "../config/config.js";
 import { ChangeFeed, EVERYTHING, eventsMark, eventsNotice, mergeNotices, type ChangeNotice } from "../db/changes.js";
 import type { Db } from "../db/db.js";
 import { openSteerSessionNode } from "../nodes/claims.js";
@@ -59,6 +59,8 @@ function serveWeb(app: Hono, dir: string): void {
 }
 
 export interface AppOptions {
+  /** The config `aop serve` loaded when it started. */
+  config: AopConfig;
   changes?: ChangeFeed;
   /** The built web app. Skipped if the folder doesn't exist, so the API runs without a build. */
   webDir?: string;
@@ -66,7 +68,7 @@ export interface AppOptions {
   orchestrator?: Orchestrator;
 }
 
-export function createApp(db: Db, options: AppOptions = {}): Hono {
+export function createApp(db: Db, options: AppOptions): Hono {
   const app = new Hono();
   const changes = options.changes ?? new ChangeFeed();
   const webDir = options.webDir ?? BUILT_WEB_DIR;
@@ -74,9 +76,6 @@ export function createApp(db: Db, options: AppOptions = {}): Hono {
     if (!options.orchestrator) throw refused("This server doesn't run agents");
     return options.orchestrator;
   };
-
-  // One read of the config for the whole request, however many times its code asks.
-  app.use("*", (_c, proceed) => withConfigSnapshot(proceed));
 
   // Keeps other websites out, including through DNS rebinding. Non-browser clients send no Origin.
   app.use("*", async (c, proceed) => {
@@ -179,6 +178,7 @@ export function createApp(db: Db, options: AppOptions = {}): Hono {
   const context: RouteContext = {
     app,
     db,
+    config: options.config,
     orchestrator,
     maybeOrchestrator: options.orchestrator,
     touch: (c, notice) => touched.set(c.req.raw, notice),

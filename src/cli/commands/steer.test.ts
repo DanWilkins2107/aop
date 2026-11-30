@@ -23,15 +23,17 @@ const seenBy = (name: string) => Seen.parse(JSON.parse(readFileSync(w.file(name)
 const steerId = (node: string) =>
   z.object({ id: z.string() }).parse(w.db.prepare("SELECT id FROM steer_sessions WHERE node_id = ? AND ended_at IS NULL").get(node)).id;
 
-function useCommands(agent: string, out?: string): void {
+/** Sets the commands, and restarts the server so it reads them. */
+async function useCommands(agent: string, out?: string): Promise<void> {
   const outLine = out === undefined ? [] : [`out_of_sandbox_command: ${JSON.stringify(out)}`];
   writeFileSync(join(w.home, "config.yaml"), [`agent_session_command: ${JSON.stringify(agent)}`, ...outLine, "stages: ./stages.yaml", ""].join("\n"));
+  await w.restartOrchestrator();
 }
 
 describe("steer", () => {
   it("claims for the human and runs agent_session_command in the start folder, with no flags", async () => {
     const node = await parked(w);
-    useCommands(session("in.json"));
+    await useCommands(session("in.json"));
     const res = await aopOn(w, ["steer", node.id]);
     expect(res.code).toBe(0);
     expect(w.node(node.id).claimed_by).toBe("human");
@@ -55,14 +57,14 @@ describe("steer", () => {
 
   it("--no-sandbox runs out_of_sandbox_command, and errors clearly if it isn't set", async () => {
     const node = await parked(w);
-    useCommands(session("in.json", 1), session("out.json"));
+    await useCommands(session("in.json", 1), session("out.json"));
     expect((await aopOn(w, ["steer", node.id, "--no-sandbox"])).code).toBe(0);
     expect(existsSync(w.file("out.json"))).toBe(true);
     expect(existsSync(w.file("in.json"))).toBe(false);
     expect(seenBy("out.json").run).toBe(steerId(node.id));
 
     const other = await parked(w);
-    useCommands(session("in.json"));
+    await useCommands(session("in.json"));
     const res = await aopOn(w, ["steer", other.id, "--no-sandbox"]);
     expect(res.code).toBe(1);
     expect(res.stderr).toContain("out_of_sandbox_command");
@@ -81,7 +83,7 @@ describe("steer", () => {
 
   it("passes on the session's exit code, and the commands are the human's, not the session's", async () => {
     const node = await w.create("", { stage: "pr_review", type: "dev" });
-    useCommands(session("in.json", 7));
+    await useCommands(session("in.json", 7));
     expect((await aopOn(w, ["steer", node.id])).code).toBe(7);
     const { run } = seenBy("in.json");
     // Run in the session, even after its claim is released, they don't send its run ID, so aren't refused.
@@ -93,13 +95,14 @@ describe("steer", () => {
   });
 
   it("a human claim keeps agents off, and releasing lets them on", async () => {
-    useCommands(session("in.json"));
+    await useCommands(session("in.json"));
     const node = await parked(w);
     await aopOn(w, ["steer", node.id]);
     await w.call("POST", `/nodes/${node.id}/move`, { stage: "implement", type: "hotfix" });
     await settle(1_000);
     expect(w.runs(node.id)).toEqual([]);
     writeFileSync(join(w.home, "config.yaml"), `agent_session_command: ${JSON.stringify(fakeCommand)}\nstages: ./stages.yaml\n`);
+    await w.restartOrchestrator();
     await w.call("PATCH", `/nodes/${node.id}`, { body: directives(toolCall("next", { outcome: "fixed" })) });
     await w.call("POST", `/nodes/${node.id}/release`);
     await w.atStage(node.id, "done");

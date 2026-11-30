@@ -12,7 +12,7 @@ import { FINISHED_STAGES } from "../../shared/stages/finishedStages.js";
 import { isBuiltIn } from "../../shared/stages/isBuiltIn.js";
 import { appendEvent, newId, now, type Actor } from "../db/records.js";
 import type { StageGraph } from "../stages/stages.js";
-import { availableOutcomes, currentGraphs, getNodeRow, graphFor, stageIsLive, turnOf, type Graphs } from "./nodeCore.js";
+import { availableOutcomes, getNodeRow, graphFor, stageIsLive, turnOf, type Graphs } from "./nodeCore.js";
 import { viewOf } from "./nodeViews.js";
 import { postMessage } from "./messages.js";
 import { addEdge } from "./edges.js";
@@ -58,6 +58,7 @@ function resolveStart(
 
 export function createNode(
   db: Db,
+  graphs: Graphs,
   projectId: string,
   input: {
     type?: string | undefined;
@@ -66,11 +67,11 @@ export function createNode(
     body?: string | undefined;
     parent_id?: string | undefined;
     actor: Actor;
+    /** Improvements are created through `createImprovement`, which holds the transaction. */
+    kind?: NodeKind;
   },
-  /** Improvements are created through `createImprovement`, which holds the transaction. */
-  kind: NodeKind = "work",
 ): NodeView {
-  const graphs = currentGraphs();
+  const kind = input.kind ?? "work";
   if (kind === "improvement" && graphs.improvement === null) {
     throw refused("Improvements are off: config.yaml has no improvement_stages");
   }
@@ -98,10 +99,10 @@ export function createNode(
 /** Edits the title or description. Each event keeps the old text, because nothing else does. */
 export function editNode(
   db: Db,
+  graphs: Graphs,
   nodeId: string,
   input: { title?: string | undefined; body?: string | undefined; actor: Actor },
 ): NodeView {
-  const graphs = currentGraphs();
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
     if (input.title !== undefined && input.title !== node.title) {
@@ -303,10 +304,10 @@ function returnPlacement(
 
 export function next(
   db: Db,
+  graphs: Graphs,
   nodeId: string,
   input: { outcome: string; actor: Actor; runId?: string | undefined },
 ): NodeView {
-  const graphs = currentGraphs();
 
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
@@ -395,10 +396,10 @@ function resolveStageType(graph: StageGraph, ownType: string, stage: string, typ
 /** The human escape hatch: move to any stage, regardless of `next`. */
 export function move(
   db: Db,
+  graphs: Graphs,
   nodeId: string,
   input: { stage: string; type?: string | undefined },
 ): NodeView {
-  const graphs = currentGraphs();
 
   assertNoOwnAction(input.stage);
 
@@ -417,8 +418,7 @@ export function move(
   return viewOf(db, graphs, nodeId);
 }
 
-export function ask(db: Db, nodeId: string, input: { question: string; runId?: string | undefined }): NodeView {
-  const graphs = currentGraphs();
+export function ask(db: Db, graphs: Graphs, nodeId: string, input: { question: string; runId?: string | undefined }): NodeView {
 
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
@@ -433,8 +433,7 @@ export function ask(db: Db, nodeId: string, input: { question: string; runId?: s
   return viewOf(db, graphs, nodeId);
 }
 
-export function answer(db: Db, nodeId: string, input: { answer: string }): NodeView {
-  const graphs = currentGraphs();
+export function answer(db: Db, graphs: Graphs, nodeId: string, input: { answer: string }): NodeView {
 
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
@@ -451,6 +450,7 @@ export function answer(db: Db, nodeId: string, input: { answer: string }): NodeV
 
 export function fail(
   db: Db,
+  graphs: Graphs,
   nodeId: string,
   input: { actor: Actor; reason?: string | undefined; runId?: string | undefined },
 ): NodeView {
@@ -459,7 +459,6 @@ export function fail(
   if (input.actor === "human") {
     throw refused("Only AOP or the node's own agent marks a node failed. Stop its agent run, or move the node");
   }
-  const graphs = currentGraphs();
 
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
@@ -485,8 +484,7 @@ export function fail(
   return viewOf(db, graphs, nodeId);
 }
 
-export function retry(db: Db, nodeId: string): NodeView {
-  const graphs = currentGraphs();
+export function retry(db: Db, graphs: Graphs, nodeId: string): NodeView {
 
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
@@ -501,9 +499,8 @@ export function retry(db: Db, nodeId: string): NodeView {
 }
 
 /** Human-only: only a human can invalidate, from any stage. */
-export function invalidate(db: Db, nodeId: string, input: { reason: string; actor: Actor }): NodeView {
+export function invalidate(db: Db, graphs: Graphs, nodeId: string, input: { reason: string; actor: Actor }): NodeView {
   assertHuman(input.actor, "invalidate a node");
-  const graphs = currentGraphs();
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
     if (node.stage === "invalidated") throw refused("The node is already invalidated");
@@ -520,8 +517,7 @@ export function invalidate(db: Db, nodeId: string, input: { reason: string; acto
 }
 
 /** Returns an invalidated node to where it was, read from the event that invalidated it. */
-export function restore(db: Db, nodeId: string): NodeView {
-  const graphs = currentGraphs();
+export function restore(db: Db, graphs: Graphs, nodeId: string): NodeView {
 
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
@@ -550,9 +546,8 @@ function assertHuman(actor: Actor, action: string): void {
 }
 
 /** Waits on something outside AOP. Human-only, and the reason is posted to the node. */
-export function block(db: Db, nodeId: string, input: { reason: string; actor: Actor }): NodeView {
+export function block(db: Db, graphs: Graphs, nodeId: string, input: { reason: string; actor: Actor }): NodeView {
   assertHuman(input.actor, "mark a node externally blocked");
-  const graphs = currentGraphs();
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
     if (FINISHED_STAGES.includes(node.stage) || node.stage === "invalidated" || node.stage === "externally_blocked") {
@@ -572,9 +567,8 @@ export function block(db: Db, nodeId: string, input: { reason: string; actor: Ac
 }
 
 /** Returns a blocked node to where it was, including that stage's own `return_stage`. */
-export function unblock(db: Db, nodeId: string, input: { actor: Actor }): NodeView {
+export function unblock(db: Db, graphs: Graphs, nodeId: string, input: { actor: Actor }): NodeView {
   assertHuman(input.actor, "unblock a node");
-  const graphs = currentGraphs();
 
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
@@ -596,8 +590,7 @@ export function unblock(db: Db, nodeId: string, input: { actor: Actor }): NodeVi
 }
 
 /** Lets an agent create children and edges without any of them starting early. */
-export function splitStart(db: Db, nodeId: string, input: { runId?: string | undefined } = {}): NodeView {
-  const graphs = currentGraphs();
+export function splitStart(db: Db, graphs: Graphs, nodeId: string, input: { runId?: string | undefined } = {}): NodeView {
 
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
@@ -618,8 +611,7 @@ export function splitStart(db: Db, nodeId: string, input: { runId?: string | und
   return viewOf(db, graphs, nodeId);
 }
 
-export function splitFinish(db: Db, nodeId: string, input: { runId?: string | undefined } = {}): NodeView {
-  const graphs = currentGraphs();
+export function splitFinish(db: Db, graphs: Graphs, nodeId: string, input: { runId?: string | undefined } = {}): NodeView {
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
     assertNotBranch(assertRunStillOnNode(db, nodeId, input.runId), "finish a split");

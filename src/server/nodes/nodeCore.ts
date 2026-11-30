@@ -1,7 +1,7 @@
 // What the other node modules share: reading a node row, the graphs a node follows, and the rules
 // read straight off them (whether a stage is live, whose turn it is, which outcomes are offered).
 
-import { type AopConfig, loadConfig } from "../config/config.js";
+import type { AopConfig } from "../config/config.js";
 import type { Db } from "../db/db.js";
 import { notFound } from "../shared/errors.js";
 import type { NodeRow, Turn } from "../../shared/nodes/types.js";
@@ -42,11 +42,6 @@ export function graphsOf(config: AopConfig): Graphs {
 export function graphFor(graphs: Graphs, node: Pick<NodeRow, "kind" | "project_id">): StageGraph {
   if (node.kind === "improvement") return graphs.improvement ?? EMPTY_GRAPH;
   return graphs.projects.get(node.project_id) ?? graphs.work;
-}
-
-/** Read from disk whenever they have changed, so edits to the process files apply without a restart. */
-export function currentGraphs(): Graphs {
-  return graphsOf(loadConfig());
 }
 
 /** Whether a node of this type can sit on this stage under its current process. */

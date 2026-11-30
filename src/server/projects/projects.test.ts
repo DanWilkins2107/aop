@@ -1,10 +1,12 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { loadConfig } from "../config/config.js";
 import { deleteProject } from "./projects.js";
 import type { NodeView } from "../../shared/nodes/types.js";
 import type { ProjectRow } from "../../shared/projects/types.js";
-import { harness, makeRepo, type Harness, type Res } from "../../../test-shared/harness.js";
+import { aopHome } from "../shared/paths.js";
+import { harness, makeRepo, type Harness, type Res, writeFiles } from "../../../test-shared/harness.js";
 
 let h: Harness;
 
@@ -264,7 +266,7 @@ describe("deleting a project", () => {
   it("works when the repo folder has gone or the config is broken", async () => {
     await fill(h.projectId);
     rmSync(h.repo, { recursive: true, force: true });
-    h.rewriteStages("not: valid\n");
+    writeFiles(aopHome(), { "stages.yaml": "not: valid\n" });
     expect((await h.call("DELETE", `/api/projects/${h.projectId}`)).status).toBe(200);
   });
 
@@ -297,7 +299,7 @@ describe("deleting a project", () => {
   it("is refused from another website, like every write", async () => {
     const { db } = h;
     const { createApp } = await import("../http/api.js");
-    const res = await createApp(db).request(`/api/projects/${h.projectId}`, {
+    const res = await createApp(db, { config: loadConfig() }).request(`/api/projects/${h.projectId}`, {
       method: "DELETE",
       headers: { host: "localhost:4410", origin: "http://evil.example" },
     });

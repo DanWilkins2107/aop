@@ -43,7 +43,7 @@ beforeEach(() => {
   h = harness();
   h.rewriteStages(SCHEDULED_STAGES);
   changes = new ChangeFeed();
-  scheduler = new Scheduler(h.db, { changes });
+  scheduler = new Scheduler(h.db, { config: h.config(), changes });
 });
 
 afterEach(() => {
@@ -351,14 +351,8 @@ describe("stopping", () => {
   it("stops firing when its type no longer lists scheduled", async () => {
     const node = await createScheduled("report");
     h.rewriteStages(SCHEDULED_STAGES.replace("      scheduled:  { next: { fire: draft } }\n", "").replace("start: scheduled\n    stages:\n      draft", "start: draft\n    stages:\n      draft"));
+    scheduler = new Scheduler(h.db, { config: h.config(), changes });
     expect((await h.node(node.id)).stage_exists).toBe(false);
-    at("2026-03-02T11:00:00Z");
-    expect(scheduler.tick()).toEqual([]);
-  });
-
-  it("fires nothing while stages.yaml is invalid", async () => {
-    await createScheduled();
-    h.rewriteStages("start: nowhere\nstages: {}\ntypes: {}\n");
     at("2026-03-02T11:00:00Z");
     expect(scheduler.tick()).toEqual([]);
   });
@@ -374,7 +368,7 @@ describe("restart", () => {
 
     // The server was off for an hour: eleven slots went by.
     at("2026-03-02T11:02:00Z");
-    const restarted = new Scheduler(h.db, { changes });
+    const restarted = new Scheduler(h.db, { config: h.config(), changes });
     const results = restarted.tick();
     expect(results).toEqual([
       expect.objectContaining({ fired: true, dueAt: "2026-03-02T11:00:00.000Z" }),

@@ -6,7 +6,7 @@ import { refused } from "../shared/errors.js";
 import type { NodeView } from "../../shared/nodes/types.js";
 import { scheduleToCron } from "../../shared/schedule/scheduleToCron.js";
 import type { Schedule } from "../../shared/schedule/types.js";
-import { currentGraphs, getNodeRow } from "../nodes/nodeCore.js";
+import { getNodeRow, type Graphs } from "../nodes/nodeCore.js";
 import { viewOf } from "../nodes/nodeViews.js";
 import { appendEvent } from "../db/records.js";
 
@@ -14,8 +14,7 @@ import { appendEvent } from "../db/records.js";
  * Sets the schedule, or clears it with null. Only at scheduled. The scheduler counts slots from the
  * event this writes, so a new schedule fires from now on, without catching up on slots already past.
  */
-export function setSchedule(db: Db, nodeId: string, schedule: Schedule | null): NodeView {
-  const graphs = currentGraphs();
+export function setSchedule(db: Db, graphs: Graphs, nodeId: string, schedule: Schedule | null): NodeView {
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
     if (node.stage !== "scheduled") {

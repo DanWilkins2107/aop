@@ -7,7 +7,7 @@ import type { EventDataByKind } from "../../shared/events/types.js";
 import type { NodeView } from "../../shared/nodes/types.js";
 import type { StageChangeVia } from "../../shared/stages/types.js";
 import { appendEvent, newId, now, type Actor } from "../db/records.js";
-import { currentGraphs, getNodeRow } from "./nodeCore.js";
+import { getNodeRow, type Graphs } from "./nodeCore.js";
 import { viewOf } from "./nodeViews.js";
 
 const holderName = (holder: "human" | "agent") => (holder === "agent" ? "an agent run" : "a human");
@@ -16,8 +16,7 @@ const holderName = (holder: "human" | "agent") => (holder === "agent" ? "an agen
  * Takes the node's one claim. A human can claim again, so that a session can be reopened, but
  * neither side can take a claim the other holds, and only one agent run can hold it.
  */
-export function claim(db: Db, nodeId: string, input: { actor: "human" | "agent" }): NodeView {
-  const graphs = currentGraphs();
+export function claim(db: Db, graphs: Graphs, nodeId: string, input: { actor: "human" | "agent" }): NodeView {
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
     if (node.claimed_by === "human" && input.actor === "human") return;
@@ -53,8 +52,7 @@ export function openSteerSessionNode(db: Db, id: string): string | undefined {
 }
 
 /** Each side releases its own claim. A human ends an agent's by stopping its run, not here. */
-export function releaseClaim(db: Db, nodeId: string, input: { actor: "human" | "agent" }): NodeView {
-  const graphs = currentGraphs();
+export function releaseClaim(db: Db, graphs: Graphs, nodeId: string, input: { actor: "human" | "agent" }): NodeView {
   db.transaction(() => {
     const node = getNodeRow(db, nodeId);
     if (node.claimed_by === null) throw refused("Can't release: the node isn't claimed");
