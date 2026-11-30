@@ -12,17 +12,22 @@ function saveFailureText(failure: unknown): string {
 
 /**
  * One of AOP's own files, such as `config.yaml`, with an Edit button. The server checks the new
- * contents before saving, and refuses if the file changed after editing began.
+ * contents before saving, and refuses if the file changed after editing began. It reads them only
+ * when it starts, so a save applies on restart.
  */
 export function FileEditor({ file, title, reload }: { file: ConfigFileView; title: string; reload: () => Promise<void> }) {
   // What the file held when editing began, which the save is checked against. Null while reading.
   const [draft, setDraft] = useState<{ text: string; base: string | null } | null>(null);
+  const [saved, setSaved] = useState(false);
   const { busy, error, run } = useAction(reload, saveFailureText);
   const { errorId, describedBy } = useFormError(error);
 
   async function save() {
     if (draft === null) return;
-    if (await run(() => api.saveConfigFile(file.path, draft.text, draft.base))) setDraft(null);
+    if (await run(() => api.saveConfigFile(file.path, draft.text, draft.base))) {
+      setDraft(null);
+      setSaved(true);
+    }
   }
 
   return (
@@ -33,7 +38,14 @@ export function FileEditor({ file, title, reload }: { file: ConfigFileView; titl
           {file.content === null ? <span className="muted"> (no file yet)</span> : null}
         </span>
         {draft === null ? (
-          <button type="button" className="btn-quiet" onClick={() => setDraft({ text: file.content ?? "", base: file.content })}>
+          <button
+            type="button"
+            className="btn-quiet"
+            onClick={() => {
+              setSaved(false);
+              setDraft({ text: file.content ?? "", base: file.content });
+            }}
+          >
             Edit
           </button>
         ) : null}
@@ -57,9 +69,15 @@ export function FileEditor({ file, title, reload }: { file: ConfigFileView; titl
             <button type="button" className="btn-quiet" disabled={busy} onClick={() => setDraft(null)}>
               Cancel
             </button>
+            <span className="muted">Applies when <code>aop serve</code> restarts.</span>
           </div>
         </>
       )}
+      {saved ? (
+        <p className="muted" role="status">
+          Saved. Restart <code>aop serve</code> to apply it.
+        </p>
+      ) : null}
       <FormError error={error} id={errorId} />
     </div>
   );
