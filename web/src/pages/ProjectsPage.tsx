@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice.js";
 import { HomeTabs } from "../components/HomeTabs.js";
-import { AddProjectDialog } from "../components/ProjectDialogs.js";
+import { AddProjectDialog } from "../components/AddProjectDialog.js";
 import { api } from "../lib/api.js";
 import { useLiveData } from "../lib/live.js";
 

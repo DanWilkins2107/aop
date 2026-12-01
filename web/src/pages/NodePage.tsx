@@ -17,7 +17,7 @@ import { touchesNode, touchesProject } from "../lib/changes.js";
 import { type Refresh, useLiveData } from "../lib/live.js";
 import { originalStage } from "../lib/stageGraph.js";
 import { findType, stageBand } from "../lib/stageStyle.js";
-import { NodeControls } from "./node/Controls.js";
+import { Controls } from "./node/Controls.js";
 import { Description } from "./node/Description.js";
 import { Details } from "./node/Details.js";
 import { Messages } from "./node/Messages.js";
@@ -223,7 +223,7 @@ export function NodePage() {
                 </ol>
               </Part>
             ) : null}
-            <NodeControls node={node} stages={stages} reload={reload} />
+            <Controls node={node} stages={stages} reload={reload} />
           </div>
         </header>
 

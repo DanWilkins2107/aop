@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { ProjectRow } from "../../../src/shared/projects/types.js";
+import { DeleteProjectDialog } from "../components/DeleteProjectDialog.js";
 import { FormError, useFormError } from "../components/FormError.js";
-import { DeleteProjectDialog, RepoPathHint } from "../components/ProjectDialogs.js";
+import { RepoPathHint } from "../components/RepoPathHint.js";
 import { SubPage } from "../components/SubPage.js";
 import { api } from "../lib/api.js";
 import { touchesProject } from "../lib/changes.js";

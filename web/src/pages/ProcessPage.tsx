@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import type { ConfigFileView } from "../../../src/shared/config/types.js";
 import type { StagesView } from "../../../src/shared/stages/types.js";
 import { GLOBAL_STAGES } from "../lib/globalStages.js";
-import { ProblemBanner } from "../components/ErrorNotice.js";
+import { ProblemBanner } from "../components/ProblemBanner.js";
 import { FileEditor } from "../components/FileEditor.js";
 import { PipelineGraph } from "../components/PipelineGraph.js";
 import { SubPage } from "../components/SubPage.js";

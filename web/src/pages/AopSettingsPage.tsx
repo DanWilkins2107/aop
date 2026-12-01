@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ProblemBanner } from "../components/ErrorNotice.js";
+import { ProblemBanner } from "../components/ProblemBanner.js";
 import { FileEditor } from "../components/FileEditor.js";
 import { SubPage } from "../components/SubPage.js";
 import { api } from "../lib/api.js";
