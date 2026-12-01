@@ -9,6 +9,7 @@ import { SubPage } from "../components/SubPage.js";
 import { api } from "../lib/api.js";
 import { humanize } from "../lib/format.js";
 import { useLiveData } from "../lib/live.js";
+import { extendable } from "../extendable/extendable.js";
 
 const globalStageNames = GLOBAL_STAGES.map((stage) => humanize(stage)).join(", ");
 
@@ -44,7 +45,7 @@ function ProcessFiles({ files, stagesPath, reload }: { files: ConfigFileView[]; 
   );
 }
 
-export function ProcessPage() {
+export const ProcessPage = extendable("aop.page.Process", 1, function ProcessPage() {
   const { data, error, reload } = useLiveData(async () => {
     const [view, projects, files] = await Promise.all([api.process(), api.projects(), api.configFiles()]);
     return { ...view, projects, files };
@@ -116,4 +117,4 @@ export function ProcessPage() {
       ) : null}
     </SubPage>
   );
-}
+});

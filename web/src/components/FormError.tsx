@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { errorReference } from "../lib/formError.js";
+import { extendable } from "../extendable/extendable.js";
 
 /**
  * An id for a form's error, and the `aria-describedby` its fields should carry so a screen reader
@@ -11,10 +12,10 @@ export function useFormError(error: string | null): { errorId: string; described
 }
 
 /** The error from a form or action. It's an alert, so it's announced as soon as it appears. */
-export function FormError({ error, id }: { error: string | null; id?: string }) {
+export const FormError = extendable("aop.common.FormError", 1, function FormError({ error, id }: { error: string | null; id?: string }) {
   return error ? (
     <div className="form-error" role="alert" id={id}>
       {error}
     </div>
   ) : null;
-}
+});

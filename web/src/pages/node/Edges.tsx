@@ -5,6 +5,7 @@ import type { EdgeRow, NodeView } from "../../../../src/shared/nodes/types.js";
 import { api, ApiFailure, failureText } from "../../lib/api.js";
 import { humanize } from "../../lib/format.js";
 import { useAction } from "../../lib/useAction.js";
+import { extendable } from "../../extendable/extendable.js";
 
 /** An edge as seen from this node. `outgoing` means this node is its source. */
 const RELATIONS = [
@@ -24,7 +25,7 @@ function describeFailure(failure: unknown): string {
   return duplicate ? "Those two nodes already have that edge." : failureText(failure);
 }
 
-export function Edges({
+export const Edges = extendable("aop.node.Edges", 1, function Edges({
   node,
   edges,
   nodes,
@@ -110,4 +111,4 @@ export function Edges({
       <FormError error={error} id={errorId} />
     </>
   );
-}
+});

@@ -1,9 +1,10 @@
 import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
 import { FOCUSABLE, wrappedFocus } from "../lib/focusTrap.js";
 import { FormError } from "./FormError.js";
+import { extendable } from "../extendable/extendable.js";
 
 /** A modal form. Escape or a click outside closes it, unless `busy`. */
-export function Dialog({
+export const Dialog = extendable("aop.common.Dialog", 1, function Dialog({
   title,
   busy,
   onClose,
@@ -85,4 +86,4 @@ export function Dialog({
       </form>
     </div>
   );
-}
+});

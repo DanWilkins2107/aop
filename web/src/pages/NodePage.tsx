@@ -24,6 +24,7 @@ import { Messages } from "./node/Messages.js";
 import { MovingOn } from "./node/MovingOn.js";
 import { Part } from "./node/Part.js";
 import { Proposals } from "./node/Proposals.js";
+import { extendable } from "../extendable/extendable.js";
 
 const loadOwn = (nodeId: string) =>
   Promise.all([api.messages(nodeId), api.events(nodeId), api.edges(nodeId), api.links(nodeId)]).then(
@@ -121,7 +122,7 @@ function Links({ links }: { links: LinkRow[] }) {
   );
 }
 
-export function NodePage() {
+export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
   const { nodeId = "" } = useParams();
   const { data, error, reload } = useLiveData<NodeData>((refresh) => loadNode(nodeId, refresh), nodeId, {
     // The node's view depends on the rest of its project: its holders, and its parents' titles. An
@@ -234,4 +235,4 @@ export function NodePage() {
       </div>
     </div>
   );
-}
+});

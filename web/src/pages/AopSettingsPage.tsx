@@ -4,6 +4,7 @@ import { FileEditor } from "../components/FileEditor.js";
 import { SubPage } from "../components/SubPage.js";
 import { api } from "../lib/api.js";
 import { useLiveData } from "../lib/live.js";
+import { extendable } from "../extendable/extendable.js";
 
 function Setting({ name, about, value, resolved }: { name: string; about: ReactNode; value: ReactNode; resolved?: string }) {
   return (
@@ -22,7 +23,7 @@ function Setting({ name, about, value, resolved }: { name: string; about: ReactN
 
 const NOT_SET = <span className="muted">Not set</span>;
 
-export function AopSettingsPage() {
+export const AopSettingsPage = extendable("aop.page.AopSettings", 1, function AopSettingsPage() {
   const { data, error, reload } = useLiveData(async () => {
     const [config, files] = await Promise.all([api.config(), api.configFiles()]);
     return { ...config, file: files.find((file) => file.kind === "config") };
@@ -88,4 +89,4 @@ export function AopSettingsPage() {
       ) : null}
     </SubPage>
   );
-}
+});

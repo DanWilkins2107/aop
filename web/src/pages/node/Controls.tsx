@@ -10,6 +10,7 @@ import { FINISHED_STAGES } from "../../../../src/shared/stages/finishedStages.js
 import { useAction } from "../../lib/useAction.js";
 import { MoveForm } from "./MoveForm.js";
 import { Part } from "./Part.js";
+import { extendable } from "../../extendable/extendable.js";
 
 type Reload = () => Promise<void>;
 
@@ -96,7 +97,7 @@ function ClaimControls({ node, reload }: { node: NodeView; reload: Reload }) {
 }
 
 /** The Header card's controls, collapsed beside the pipeline: force stage, invalidate or externally block, and claim. */
-export function Controls({ node, stages, reload }: { node: NodeView; stages: StagesView; reload: Reload }) {
+export const Controls = extendable("aop.node.Controls", 1, function Controls({ node, stages, reload }: { node: NodeView; stages: StagesView; reload: Reload }) {
   const invalidated = node.stage === "invalidated";
   const canBlock = !FINISHED_STAGES.includes(node.stage) && !invalidated && node.stage !== "externally_blocked";
   return (
@@ -137,4 +138,4 @@ export function Controls({ node, stages, reload }: { node: NodeView; stages: Sta
       </Part>
     </>
   );
-}
+});

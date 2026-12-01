@@ -6,6 +6,7 @@ import { api } from "../../lib/api.js";
 import { FormError, useFormError } from "../../components/FormError.js";
 import { humanize, stageOptionGroups } from "../../lib/format.js";
 import { useAction } from "../../lib/useAction.js";
+import { extendable } from "../../extendable/extendable.js";
 
 /** The stages a human can send a node to. Other built-ins have their own actions. */
 function moveChoices(stages: StagesView): { group: string; options: { label: string; value: string }[] }[] {
@@ -18,7 +19,7 @@ function moveChoices(stages: StagesView): { group: string; options: { label: str
   ];
 }
 
-export function MoveForm({
+export const MoveForm = extendable("aop.node.MoveForm", 1, function MoveForm({
   node,
   stages,
   reload,
@@ -63,4 +64,4 @@ export function MoveForm({
       <FormError error={error} id={errorId} />
     </>
   );
-}
+});

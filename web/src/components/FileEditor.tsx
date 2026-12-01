@@ -3,6 +3,7 @@ import type { ConfigFileView } from "../../../src/shared/config/types.js";
 import { ApiFailure, api, failureText } from "../lib/api.js";
 import { useAction } from "../lib/useAction.js";
 import { FormError, useFormError } from "./FormError.js";
+import { extendable } from "../extendable/extendable.js";
 
 /** A refused save's message, then each problem the server found in the file. */
 function saveFailureText(failure: unknown): string {
@@ -15,7 +16,7 @@ function saveFailureText(failure: unknown): string {
  * contents before saving, and refuses if the file changed after editing began. It reads them only
  * when it starts, so a save applies on restart.
  */
-export function FileEditor({ file, title, reload }: { file: ConfigFileView; title: string; reload: () => Promise<void> }) {
+export const FileEditor = extendable("aop.common.FileEditor", 1, function FileEditor({ file, title, reload }: { file: ConfigFileView; title: string; reload: () => Promise<void> }) {
   // What the file held when editing began, which the save is checked against. Null while reading.
   const [draft, setDraft] = useState<{ text: string; base: string | null } | null>(null);
   const [saved, setSaved] = useState(false);
@@ -81,4 +82,4 @@ export function FileEditor({ file, title, reload }: { file: ConfigFileView; titl
       <FormError error={error} id={errorId} />
     </div>
   );
-}
+});

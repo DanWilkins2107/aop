@@ -4,9 +4,10 @@ import { Edges } from "./Edges.js";
 import { History } from "./History.js";
 import { Part } from "./Part.js";
 import { Runs } from "./Runs.js";
+import { extendable } from "../../extendable/extendable.js";
 
 /** At the bottom of the page: edges and history, then the node's agent runs and the latest one's log. */
-export function Details({
+export const Details = extendable("aop.node.Details", 1, function Details({
   node,
   edges,
   nodes,
@@ -33,4 +34,4 @@ export function Details({
       <Runs node={node} />
     </section>
   );
-}
+});

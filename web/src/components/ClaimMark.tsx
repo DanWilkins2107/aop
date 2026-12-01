@@ -1,8 +1,9 @@
 import type { NodeView } from "../../../src/shared/nodes/types.js";
 import { claimLabel } from "../lib/format.js";
+import { extendable } from "../extendable/extendable.js";
 
 /** Who holds a claim: a green dot, and the human or the agent's run ID. Nothing when unclaimed. */
-export function ClaimMark({ node }: { node: NodeView }) {
+export const ClaimMark = extendable("aop.common.ClaimMark", 1, function ClaimMark({ node }: { node: NodeView }) {
   const label = claimLabel(node);
   if (!label) return null;
   return (
@@ -11,4 +12,4 @@ export function ClaimMark({ node }: { node: NodeView }) {
       {label.text}
     </span>
   );
-}
+});

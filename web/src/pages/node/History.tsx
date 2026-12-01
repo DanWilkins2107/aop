@@ -1,8 +1,9 @@
 import type { EventView } from "../../../../src/shared/events/types.js";
 import { describeEvent } from "../../lib/eventText.js";
 import { timeAgo } from "../../lib/format.js";
+import { extendable } from "../../extendable/extendable.js";
 
-export function History({ events, titleOf }: { events: EventView[]; titleOf: (id: string) => string }) {
+export const History = extendable("aop.node.History", 1, function History({ events, titleOf }: { events: EventView[]; titleOf: (id: string) => string }) {
   return (
     <ol className="history">
       {[...events].reverse().map((event) => (
@@ -15,4 +16,4 @@ export function History({ events, titleOf }: { events: EventView[]; titleOf: (id
       ))}
     </ol>
   );
-}
+});

@@ -1,5 +1,5 @@
 /// <reference path="./overrides.d.ts" />
-import type { ComponentType } from "react";
+import type { FunctionComponent } from "react";
 import overrides from "virtual:aop-overrides";
 import { stackOverrides } from "./stackOverrides.js";
 
@@ -8,6 +8,6 @@ import { stackOverrides } from "./stackOverrides.js";
  * when the props' meaning changes: an override written against another version still loads, with a
  * warning. Call it at module level, so the component keeps one identity.
  */
-export function extendable<P extends object>(id: string, version: number, Base: ComponentType<P>): ComponentType<P> {
+export function extendable<P extends object>(id: string, version: number, Base: FunctionComponent<P>): FunctionComponent<P> {
   return stackOverrides(id, version, Base, overrides);
 }

@@ -9,6 +9,7 @@ import { api } from "../lib/api.js";
 import { touchesProject } from "../lib/changes.js";
 import { useLiveData } from "../lib/live.js";
 import { useAction } from "../lib/useAction.js";
+import { extendable } from "../extendable/extendable.js";
 
 function DetailsForm({
   project,
@@ -90,7 +91,7 @@ function DetailsForm({
   );
 }
 
-export function ProjectSettingsPage() {
+export const ProjectSettingsPage = extendable("aop.page.ProjectSettings", 1, function ProjectSettingsPage() {
   const { projectId = "" } = useParams();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
@@ -158,4 +159,4 @@ export function ProjectSettingsPage() {
       ) : null}
     </SubPage>
   );
-}
+});

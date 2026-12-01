@@ -5,8 +5,9 @@ import { HomeTabs } from "../components/HomeTabs.js";
 import { AddProjectDialog } from "../components/AddProjectDialog.js";
 import { api } from "../lib/api.js";
 import { useLiveData } from "../lib/live.js";
+import { extendable } from "../extendable/extendable.js";
 
-export function ProjectsPage() {
+export const ProjectsPage = extendable("aop.page.Projects", 1, function ProjectsPage() {
   const { data: projects, error, reload } = useLiveData(() => api.projects(), "projects");
   const [adding, setAdding] = useState(false);
   const done = () => {
@@ -46,4 +47,4 @@ export function ProjectsPage() {
       {adding ? <AddProjectDialog onClose={() => setAdding(false)} onDone={done} /> : null}
     </div>
   );
-}
+});

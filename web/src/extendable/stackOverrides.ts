@@ -1,4 +1,4 @@
-import { Component, createElement, type ComponentType, type ReactNode } from "react";
+import { Component, createElement, type ComponentType, type FunctionComponent, type ReactNode } from "react";
 import type { OverrideLayer } from "./types.js";
 
 /**
@@ -8,9 +8,9 @@ import type { OverrideLayer } from "./types.js";
 export function stackOverrides<P extends object>(
   id: string,
   version: number,
-  Base: ComponentType<P>,
+  Base: FunctionComponent<P>,
   layers: readonly OverrideLayer[],
-): ComponentType<P> {
+): FunctionComponent<P> {
   let below = Base;
   for (const layer of layers) {
     if (layer.id !== id) continue;
@@ -22,7 +22,7 @@ export function stackOverrides<P extends object>(
   return below;
 }
 
-function layered<P extends object>(id: string, layer: OverrideLayer, Original: ComponentType<P>): ComponentType<P> {
+function layered<P extends object>(id: string, layer: OverrideLayer, Original: FunctionComponent<P>): FunctionComponent<P> {
   const Override = layer.component as ComponentType<P & { Original: ComponentType<P> }>;
   function Layer(props: P) {
     return createElement(OverrideBoundary, {

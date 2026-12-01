@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { createElement, type ComponentType } from "react";
+import { basename, join } from "node:path";
+import { createElement, type ComponentType, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { extendable } from "../../web/src/extendable/extendable.js";
@@ -8,7 +8,7 @@ import { OverrideBoundary, stackOverrides } from "../../web/src/extendable/stack
 import type { ExtendableProps, OverrideLayer } from "../../web/src/extendable/types.js";
 
 type Props = { name: string };
-const Base: ComponentType<Props> = ({ name }) => createElement("b", null, name);
+const Base: FunctionComponent<Props> = ({ name }) => createElement("b", null, name);
 
 const wrap = (extension: string): OverrideLayer => ({
   extension,
@@ -95,5 +95,16 @@ describe("extendable IDs", () => {
 
   it("are unique", () => {
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("components and pages", () => {
+  const files = [...sources("web/src/components"), ...sources("web/src/pages")].filter((file) => file.endsWith(".tsx"));
+
+  it.each(files)("%s exports one extendable component, named after its file", (file) => {
+    const name = basename(file, ".tsx");
+    const exported = [...readFileSync(file, "utf8").matchAll(/^export (?:const|function|class) ([A-Z]\w*)/gm)];
+    expect(exported.map((match) => match[0])).toEqual([`export const ${name}`]);
+    expect(readFileSync(file, "utf8")).toContain(`export const ${name} = extendable("`);
   });
 });

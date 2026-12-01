@@ -4,6 +4,7 @@ import type { LogTail, RunView } from "../../../../src/shared/runs/types.js";
 import { api, failureText, urls } from "../../lib/api.js";
 import { Part } from "./Part.js";
 import { formatDuration, formatStart, formatTokens, humanize, runEnding, shortRunId } from "../../lib/format.js";
+import { extendable } from "../../extendable/extendable.js";
 
 /** How often a running run's row and log tail are read again. Its output doesn't go through the change feed. */
 const POLL_MS = 2_000;
@@ -43,7 +44,7 @@ function RunRow({ run, now }: { run: RunView; now: number }) {
 }
 
 /** Every agent run on the node, newest first, then the end of the latest one's log, collapsed until wanted. */
-export function Runs({ node }: { node: NodeView }) {
+export const Runs = extendable("aop.node.Runs", 1, function Runs({ node }: { node: NodeView }) {
   const [state, setState] = useState<{ nodeId: string; loaded: Loaded } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loaded = state?.nodeId === node.id ? state.loaded : null;
@@ -129,4 +130,4 @@ export function Runs({ node }: { node: NodeView }) {
       </Part>
     </div>
   );
-}
+});

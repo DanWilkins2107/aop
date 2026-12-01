@@ -22,6 +22,7 @@ import { touchesProject } from "../lib/changes.js";
 import { useLiveData } from "../lib/live.js";
 import { isInvalidated } from "../lib/stageStyle.js";
 import { useStoredFlag } from "../lib/storedFlag.js";
+import { extendable } from "../extendable/extendable.js";
 
 const nodeTypes = { stage: StageCard };
 const edgeTypes = { routed: RoutedEdge };
@@ -121,7 +122,7 @@ function FitOnNewCards({ structure, choice, viewport }: { structure: string; cho
   return null;
 }
 
-export function GraphPage() {
+export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
   const { projectId = "" } = useParams();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
@@ -297,4 +298,4 @@ export function GraphPage() {
       ) : null}
     </div>
   );
-}
+});

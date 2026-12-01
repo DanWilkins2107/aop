@@ -5,6 +5,7 @@ import { FINISHED_STAGES } from "../../../../src/shared/stages/finishedStages.js
 import { api } from "../../lib/api.js";
 import { diffLines, diffStats, withContext } from "../../lib/diff.js";
 import { useAction } from "../../lib/useAction.js";
+import { extendable } from "../../extendable/extendable.js";
 
 /** Improvements that can't change any more. */
 const CLOSED_STAGES: readonly string[] = [...FINISHED_STAGES, "invalidated"];
@@ -103,7 +104,7 @@ function Proposal({ node, proposal, editable, reload }: { node: NodeView; propos
 }
 
 /** What the improvement would change, as a diff against the real files, which stay untouched until a human saves it. */
-export function Proposals({ node, proposals, reload }: { node: NodeView; proposals: ProposalView[]; reload: () => Promise<void> }) {
+export const Proposals = extendable("aop.node.Proposals", 1, function Proposals({ node, proposals, reload }: { node: NodeView; proposals: ProposalView[]; reload: () => Promise<void> }) {
   const editable = node.turn === "human" && !CLOSED_STAGES.includes(node.stage) && node.stage_exists;
   return (
     <section className="panel" aria-label="Proposed changes">
@@ -118,4 +119,4 @@ export function Proposals({ node, proposals, reload }: { node: NodeView; proposa
       ))}
     </section>
   );
-}
+});

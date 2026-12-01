@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ErrorNotice } from "./ErrorNotice.js";
+import { extendable } from "../extendable/extendable.js";
 
 /**
  * The frame of a page reached from the projects list: a breadcrumb back to it, then the title and
  * any failed load. `trail` goes after the "Projects" crumb.
  */
-export function SubPage({
+export const SubPage = extendable("aop.common.SubPage", 1, function SubPage({
   title,
   trail,
   error,
@@ -28,4 +29,4 @@ export function SubPage({
       {children}
     </div>
   );
-}
+});

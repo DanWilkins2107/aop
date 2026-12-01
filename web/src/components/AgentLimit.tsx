@@ -1,12 +1,13 @@
 import { api } from "../lib/api.js";
 import { useLiveData } from "../lib/live.js";
 import { useAction } from "../lib/useAction.js";
+import { extendable } from "../extendable/extendable.js";
 
 /**
  * The top bar's count of running agents, and the most that may run at once. Lowering the limit
  * stops nothing: nodes past it wait in the queue until enough agents have finished.
  */
-export function AgentLimit() {
+export const AgentLimit = extendable("aop.common.AgentLimit", 1, function AgentLimit() {
   const { data, reload } = useLiveData(() => api.agentLimit(), "agent-limit");
   const { busy, error, run } = useAction(reload);
   if (!data) return null;
@@ -33,4 +34,4 @@ export function AgentLimit() {
       {error ? <span className="agent-limit-error">!</span> : null}
     </span>
   );
-}
+});

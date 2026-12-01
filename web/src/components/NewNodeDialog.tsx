@@ -6,8 +6,9 @@ import { humanize } from "../lib/format.js";
 import { findType } from "../lib/stageStyle.js";
 import { useAction } from "../lib/useAction.js";
 import { Dialog } from "./Dialog.js";
+import { extendable } from "../extendable/extendable.js";
 
-export function NewNodeDialog({
+export const NewNodeDialog = extendable("aop.common.NewNodeDialog", 1, function NewNodeDialog({
   projectId,
   stages,
   onClose,
@@ -67,4 +68,4 @@ export function NewNodeDialog({
       ) : null}
     </Dialog>
   );
-}
+});

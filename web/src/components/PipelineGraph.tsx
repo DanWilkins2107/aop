@@ -4,6 +4,7 @@ import type { TypeView } from "../../../src/shared/stages/types.js";
 import { humanize } from "../lib/format.js";
 import { smoothPath } from "../lib/layout.js";
 import { stageDrawing, type BoxKind, type StageBox, type StageGroup } from "../lib/stageGraph.js";
+import { extendable } from "../extendable/extendable.js";
 
 const ARROW_ID = "pipeline-arrow";
 const LINK_COLOR = "#888888";
@@ -76,7 +77,7 @@ function GroupBox({ box, group }: { box: StageBox; group: StageGroup }) {
  * node, as on the process page, it's the type alone with nothing highlighted. Given every type, a
  * `subflow:` stage opens on click to show the type it runs.
  */
-export function PipelineGraph({
+export const PipelineGraph = extendable("aop.graph.PipelineGraph", 1, function PipelineGraph({
   node,
   type,
   types,
@@ -197,4 +198,4 @@ export function PipelineGraph({
       {returnDrawn && returnTo ? <p className="muted hint">Outlined: {humanize(returnTo)}, where this node returns to.</p> : null}
     </div>
   );
-}
+});

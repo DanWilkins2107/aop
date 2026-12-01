@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
+import { extendable } from "../extendable/extendable.js";
 
 /** Projects and Improvements, side by side at the top of the home page, with that tab's one action. */
-export function HomeTabs({ action }: { action: ReactNode }) {
+export const HomeTabs = extendable("aop.common.HomeTabs", 1, function HomeTabs({ action }: { action: ReactNode }) {
   const tab = ({ isActive }: { isActive: boolean }) => `home-tab${isActive ? " home-tab-active" : ""}`;
   return (
     <div className="projects-head">
@@ -17,4 +18,4 @@ export function HomeTabs({ action }: { action: ReactNode }) {
       {action}
     </div>
   );
-}
+});

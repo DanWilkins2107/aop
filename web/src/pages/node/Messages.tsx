@@ -11,6 +11,7 @@ import { messageVisits, type StageVisit, type VisitEntry } from "../../lib/messa
 import { humanize, timeAgo, toTarget } from "../../lib/format.js";
 import { accentOf, stageColor } from "../../lib/stageStyle.js";
 import { useAction } from "../../lib/useAction.js";
+import { extendable } from "../../extendable/extendable.js";
 
 /** The page's one message box. While the agent is waiting on a question, what's written here is the answer. */
 function MessageBox({ node, asking, reload }: { node: NodeView; asking: boolean; reload: () => Promise<void> }) {
@@ -122,7 +123,7 @@ function Visit({
  * first. The inner card carries the stage, so the messages themselves only show who wrote them.
  * A stage change the messages wouldn't explain sits among them as a small centred note.
  */
-export function Messages({
+export const Messages = extendable("aop.node.Messages", 1, function Messages({
   node,
   messages,
   events,
@@ -170,4 +171,4 @@ export function Messages({
       {visits.map(render)}
     </section>
   );
-}
+});

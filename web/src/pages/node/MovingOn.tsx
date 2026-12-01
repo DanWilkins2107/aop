@@ -12,6 +12,7 @@ import { focusIsLost, stageChangeNotice, stillHoldsFocus } from "../../lib/panel
 import { useAction } from "../../lib/useAction.js";
 import { MoveForm } from "./MoveForm.js";
 import { ScheduleEditor } from "./ScheduleEditor.js";
+import { extendable } from "../../extendable/extendable.js";
 
 type Reload = () => Promise<void>;
 
@@ -186,7 +187,7 @@ function Content({
  * outcome button can vanish. The panel then takes focus itself rather than letting it drop to the
  * top of the page, and a polite status region says which stage the node is now in.
  */
-export function MovingOn(props: {
+export const MovingOn = extendable("aop.node.MovingOn", 1, function MovingOn(props: {
   node: NodeView;
   stages: StagesView;
   events: EventView[];
@@ -235,4 +236,4 @@ export function MovingOn(props: {
       </Fragment>
     </div>
   );
-}
+});

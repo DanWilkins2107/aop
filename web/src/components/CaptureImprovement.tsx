@@ -3,12 +3,13 @@ import { useNavigate } from "react-router-dom";
 import type { ImprovementView } from "../../../src/shared/improvements/types.js";
 import { api } from "../lib/api.js";
 import { useAction } from "../lib/useAction.js";
+import { extendable } from "../extendable/extendable.js";
 
 /**
  * A text box for a new improvement, then an even choice between going to it and closing, which
  * leaves you where you were. An agent starts on it as soon as it's confirmed.
  */
-export function CaptureImprovement({
+export const CaptureImprovement = extendable("aop.common.CaptureImprovement", 1, function CaptureImprovement({
   sourceMessageId,
   onClose,
   onCreated,
@@ -73,4 +74,4 @@ export function CaptureImprovement({
       {error ? <div className="form-error">{error}</div> : null}
     </form>
   );
-}
+});

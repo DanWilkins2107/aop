@@ -12,6 +12,7 @@ import { humanize } from "../lib/format.js";
 import { useLiveData } from "../lib/live.js";
 import { isFinished, stageColor } from "../lib/stageStyle.js";
 import { useStoredFlag } from "../lib/storedFlag.js";
+import { extendable } from "../extendable/extendable.js";
 
 async function load() {
   const [list, stages] = await Promise.all([api.improvements(), api.improvementStages()]);
@@ -24,7 +25,7 @@ function sourceText(source: ImprovementSource | null): string {
 }
 
 /** Every improvement, newest first. No graph: each one opens as a node. */
-export function ImprovementsPage() {
+export const ImprovementsPage = extendable("aop.page.Improvements", 1, function ImprovementsPage() {
   const { data, error, reload } = useLiveData(load, "improvements", {
     // Any change to an improvement, or to a project one was captured from, which names it.
     affects: (notice, shown) =>
@@ -94,4 +95,4 @@ export function ImprovementsPage() {
       </ul>
     </div>
   );
-}
+});

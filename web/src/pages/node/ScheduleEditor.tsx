@@ -5,6 +5,7 @@ import { cronToSchedule, describeSchedule, pickerStart, WEEK } from "../../lib/s
 import { FormError, useFormError } from "../../components/FormError.js";
 import { api } from "../../lib/api.js";
 import { useAction } from "../../lib/useAction.js";
+import { extendable } from "../../extendable/extendable.js";
 
 const nextFire = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -78,6 +79,6 @@ function Editor({ node, reload }: { node: NodeView; reload: () => Promise<void> 
 }
 
 /** Starts afresh from the stored schedule whenever it changes, such as after a save. */
-export function ScheduleEditor(props: { node: NodeView; reload: () => Promise<void> }) {
+export const ScheduleEditor = extendable("aop.node.ScheduleEditor", 1, function ScheduleEditor(props: { node: NodeView; reload: () => Promise<void> }) {
   return <Editor key={props.node.cron ?? ""} {...props} />;
-}
+});
