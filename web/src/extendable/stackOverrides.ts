@@ -1,4 +1,4 @@
-import { createElement, type ComponentType } from "react";
+import { Component, createElement, type ComponentType, type ReactNode } from "react";
 import type { OverrideLayer } from "./types.js";
 
 /**
@@ -25,8 +25,38 @@ export function stackOverrides<P extends object>(
 function layered<P extends object>(id: string, layer: OverrideLayer, Original: ComponentType<P>): ComponentType<P> {
   const Override = layer.component as ComponentType<P & { Original: ComponentType<P> }>;
   function Layer(props: P) {
-    return createElement(Override, { ...props, Original });
+    return createElement(OverrideBoundary, {
+      id,
+      extension: layer.extension,
+      fallback: () => createElement(Original, props),
+      children: createElement(Override, { ...props, Original }),
+    });
   }
   Layer.displayName = `${id} (${layer.extension})`;
   return Layer;
+}
+
+interface BoundaryProps {
+  id: string;
+  extension: string;
+  /** The layer below, shown once the override throws. */
+  fallback: () => ReactNode;
+  children: ReactNode;
+}
+
+/** Shows the layer below when an override throws, so a broken extension can't take the page down. */
+export class OverrideBoundary extends Component<BoundaryProps, { failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override componentDidCatch(error: unknown) {
+    console.warn(`${this.props.extension}'s override of ${this.props.id} failed, so it's skipped:`, error);
+  }
+
+  override render() {
+    return this.state.failed ? this.props.fallback() : this.props.children;
+  }
 }

@@ -4,7 +4,7 @@ import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { extendable } from "../../web/src/extendable/extendable.js";
-import { stackOverrides } from "../../web/src/extendable/stackOverrides.js";
+import { OverrideBoundary, stackOverrides } from "../../web/src/extendable/stackOverrides.js";
 import type { ExtendableProps, OverrideLayer } from "../../web/src/extendable/types.js";
 
 type Props = { name: string };
@@ -40,6 +40,31 @@ describe("stackOverrides", () => {
     const Stacked = stackOverrides("aop.test.Greeting", 2, Base, [wrap("old")]);
     expect(render(Stacked)).toBe('<span data-by="old"><b>Ada</b></span>');
     expect(warn).toHaveBeenCalledWith("old overrides aop.test.Greeting v1, but AOP's aop.test.Greeting is v2.");
+    warn.mockRestore();
+  });
+});
+
+describe("OverrideBoundary", () => {
+  // Server rendering has no error boundaries, so this drives the boundary's own steps.
+  const boundary = () =>
+    new OverrideBoundary({
+      id: "aop.test.Greeting",
+      extension: "broken",
+      fallback: () => createElement(Base, { name: "Ada" }),
+      children: createElement("i", null, "override"),
+    });
+
+  it("shows the override until it throws", () => {
+    expect(renderToStaticMarkup(boundary().render())).toBe("<i>override</i>");
+  });
+
+  it("shows the layer below once the override throws, and says which extension broke", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = boundary();
+    failed.state = OverrideBoundary.getDerivedStateFromError();
+    failed.componentDidCatch(new Error("boom"));
+    expect(renderToStaticMarkup(failed.render())).toBe("<b>Ada</b>");
+    expect(warn).toHaveBeenCalledWith("broken's override of aop.test.Greeting failed, so it's skipped:", expect.any(Error));
     warn.mockRestore();
   });
 });
