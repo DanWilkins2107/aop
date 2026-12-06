@@ -15,5 +15,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test", "test-shared", "meta", "vite.config.ts", "vitest.config.ts", "web/overridesPlugin.ts"]
+  "include": ["src", "test", "test-shared", "meta", "vite.config.ts", "vitest.config.ts", "web/overridesPlugin.ts"],
+  "exclude": ["test-shared/fixtures/sample-extension"]
 }

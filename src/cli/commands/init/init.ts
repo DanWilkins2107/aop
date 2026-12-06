@@ -8,6 +8,7 @@ const usage = [
 /** Sets up AOP's home folder. The work is in `runInit.ts`, loaded only when the command runs. */
 export const init: Command = {
   name: "init",
+  version: 1,
   usage,
   help: `Sets up AOP_HOME, or ~/.aop. Asks for each setting, unless a flag gives it.
   --yes                Don't ask. Settings not given by flags use their defaults.

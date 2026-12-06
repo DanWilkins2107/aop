@@ -15,6 +15,7 @@ const wait = () => {};
 /** Claims a node for the human, and opens an interactive session on it. Exits with the session's code. */
 export const steer: Command = {
   name: "steer",
+  version: 1,
   usage,
   async run(c, argv) {
     const { values, positionals } = args(argv, usage, { "no-sandbox": { type: "boolean" } });

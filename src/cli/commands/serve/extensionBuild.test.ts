@@ -27,7 +27,7 @@ function put(path: string, content: string): void {
 function checkout(): string {
   const root = tempDir();
   symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
-  for (const types of [join("web", "src", "extendable", "types.d.ts"), join("src", "mcp", "shared", "types.d.ts")]) {
+  for (const types of [join("web", "src", "extendable", "types.d.ts"), join("src", "cli", "shared", "types.d.ts"), join("src", "mcp", "shared", "types.d.ts")]) {
     put(join(root, types), readFileSync(types, "utf8"));
   }
   return root;
@@ -121,6 +121,7 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     expect(buildExtensions(root, [ext], () => {})).toEqual([]);
     expect(record(root).extensions[0]?.entries).toEqual({ mcp: "mcp/index.js" });
     expect(readFileSync(join(extensionsDir(root), "pr-gallery", "mcp", "index.js"), "utf8")).not.toContain("@aop/mcp");
+    expect(existsSync(join(extensionsDir(root), "pr-gallery", ".mcp-tools-check.js"))).toBe(false);
   });
 
   it("refuses an mcp entry that doesn't export its tools and overrides", () => {
@@ -129,6 +130,30 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     const problems = buildExtensions(root, [ext], () => {}).join("\n");
     expect(problems).toContain('Extension "odd"');
     expect(problems).toContain("McpExtension");
+  });
+
+  it("compiles a cli entry typed by @aop/cli, leaving out its check", () => {
+    const root = checkout();
+    const ext = extension("greet", {
+      "cli/index.ts": [
+        'import type { CliLayers, Command } from "@aop/cli";',
+        'const hello: Command = { name: "hello", version: 1, usage: ["aop hello"], run: async (c) => c.log("hi") };',
+        "export default [hello] satisfies CliLayers;",
+        "",
+      ].join("\n"),
+    });
+    expect(buildExtensions(root, [ext], () => {})).toEqual([]);
+    const out = join(extensionsDir(root), "greet");
+    expect(readFileSync(join(out, "cli", "index.js"), "utf8")).not.toContain("@aop/cli");
+    expect(existsSync(join(out, ".cli-commands-check.js"))).toBe(false);
+  });
+
+  it("refuses a cli entry that doesn't export a list of commands and overrides", () => {
+    const root = checkout();
+    const ext = extension("odd", { "cli/index.ts": 'export default { name: "odd" };\n' });
+    const problems = buildExtensions(root, [ext], () => {}).join("\n");
+    expect(problems).toContain('Extension "odd"');
+    expect(problems).toContain("CliLayers");
   });
 
   it("refuses code outside the extension's folder", () => {
@@ -142,7 +167,7 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
 
   it("drops an earlier build, so a removed extension's code goes", () => {
     const root = checkout();
-    const ext = extension("gone", { "cli/index.ts": "export default 1;\n" });
+    const ext = extension("gone", { "cli/index.ts": "export default [];\n" });
     expect(buildExtensions(root, [ext], () => {})).toEqual([]);
     expect(buildExtensions(root, [], () => {})).toEqual([]);
     expect(existsSync(join(extensionsDir(root), "gone"))).toBe(false);

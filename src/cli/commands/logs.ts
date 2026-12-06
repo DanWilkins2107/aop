@@ -18,6 +18,7 @@ const DEFAULT_LOG_LINES = 50;
  */
 export const logs: Command = {
   name: "logs",
+  version: 1,
   usage,
   async run(c, argv) {
     const { values, positionals } = args(argv, usage, { lines: { type: "string" }, ...JSON_OPTION });

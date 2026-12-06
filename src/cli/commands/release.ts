@@ -12,6 +12,7 @@ const HUMAN = "human";
 /** Releases the human's claim on a node, so its stage can start again. */
 export const release: Command = {
   name: "release",
+  version: 1,
   usage,
   async run(c, argv) {
     const { values, positionals } = args(argv, usage, JSON_OPTION);
