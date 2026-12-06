@@ -9,6 +9,7 @@ import { ConfigError } from "./shared/errors.js";
 import { Orchestrator } from "./runs/orchestrator.js";
 import { configPath, dbPath } from "./shared/paths.js";
 import { Scheduler } from "./schedule/scheduler.js";
+import { extendRoutes, loadServerExtensions } from "./http/extensionRoutes.js";
 import { HOSTNAME, startServer, type RunningServer } from "./http/server.js";
 import { MCP_PATH, startMcpServer } from "../mcp/server.js";
 import { TEST_MCP_PORT_ENV } from "./testMcpPortEnv.js";
@@ -72,6 +73,8 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
     // First, because a missing config is how a machine with no AOP_HOME folder stops here. Read once:
     // edits to it, its process files and their prompts apply when the server next starts.
     const config = loadConfig();
+    const warn = (text: string) => console.warn(text);
+    const extensionRoutes = extendRoutes(await loadServerExtensions(warn), warn);
     // Before the database, its migrations and any agent: a second server on this AOP_HOME stops here.
     lock = acquireServerLock();
     db = openDb();
@@ -79,7 +82,7 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
     const orchestrator = new Orchestrator(db, { config, changes, agentLimit });
     const scheduler = new Scheduler(db, { config, changes });
     // Binding the port comes before touching any agent, so a second server on this port stops here.
-    const server = await startServer(db, port, { config, changes, orchestrator });
+    const server = await startServer(db, port, { config, changes, orchestrator, extensionRoutes });
     api = server;
     const url = `http://${HOSTNAME}:${server.port}`;
     lock.setUrl(url);

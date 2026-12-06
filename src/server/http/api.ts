@@ -21,6 +21,7 @@ import { openSteerSessionNode } from "../nodes/claims.js";
 import type { Orchestrator } from "../runs/orchestrator.js";
 import { getRun } from "../runs/runs.js";
 import { ApiError, ConfigError, refused } from "../shared/errors.js";
+import { type ListedRoute, mountExtensionRoutes } from "./extensionRoutes.js";
 import { improvementRoutes } from "./improvementRoutes.js";
 import { nodeRoutes } from "./nodeRoutes.js";
 import { projectRoutes } from "./projectRoutes.js";
@@ -66,6 +67,8 @@ export interface AppOptions {
   webDir?: string;
   /** Runs agents. Without one, the routes that need it refuse. */
   orchestrator?: Orchestrator;
+  /** The routes extensions add, as `extendRoutes` layered them. */
+  extensionRoutes?: readonly ListedRoute[];
 }
 
 export function createApp(db: Db, options: AppOptions): Hono {
@@ -184,11 +187,8 @@ export function createApp(db: Db, options: AppOptions): Hono {
     touch: (c, notice) => touched.set(c.req.raw, notice),
     touchedProject,
   };
-  projectRoutes(context);
-  stageRoutes(context);
-  improvementRoutes(context);
-  nodeRoutes(context);
-  runRoutes(context);
+  for (const routes of [projectRoutes, stageRoutes, improvementRoutes, nodeRoutes, runRoutes]) routes(context);
+  mountExtensionRoutes(app, options.extensionRoutes ?? []);
 
   if (existsSync(webDir)) serveWeb(app, webDir);
 
