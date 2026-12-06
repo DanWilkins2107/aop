@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { EventView } from "../../../src/shared/events/types.js";
 import type { ImprovementDetail, ImprovementSource, ProposalView } from "../../../src/shared/improvements/types.js";
@@ -24,6 +24,7 @@ import { Messages } from "./node/Messages.js";
 import { MovingOn } from "./node/MovingOn.js";
 import { Part } from "./node/Part.js";
 import { Proposals } from "./node/Proposals.js";
+import { Subflow } from "./node/Subflow.js";
 import { extendable } from "../extendable/extendable.js";
 
 const loadOwn = (nodeId: string) =>
@@ -122,6 +123,26 @@ function Links({ links }: { links: LinkRow[] }) {
   );
 }
 
+/** What keeps agents off the node: blocks, and parents still splitting. */
+function HoldNotes({ node, nodeLink }: { node: NodeView; nodeLink: (id: string) => ReactNode }) {
+  return (
+    <>
+      {node.blocked_by.length > 0 ? (
+        <p className="meta-note">
+          Blocked by {node.blocked_by.map(nodeLink)}. No agent starts here until{" "}
+          {node.blocked_by.length > 1 ? "they finish" : "it finishes"}.
+        </p>
+      ) : null}
+      {node.held ? (
+        <p className="meta-note">
+          Held: {node.held_by.map(nodeLink)} {node.held_by.length > 1 ? "are" : "is"} still splitting. No agent starts
+          here until the split finishes.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
   const { nodeId = "" } = useParams();
   const { data, error, reload } = useLiveData<NodeData>((refresh) => loadNode(nodeId, refresh), nodeId, {
@@ -190,18 +211,7 @@ export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
               {node.invalidated_ancestors.length > 1 ? "them" : "it"} clears this.
             </p>
           ) : null}
-          {node.blocked_by.length > 0 ? (
-            <p className="meta-note">
-              Blocked by {node.blocked_by.map(nodeLink)}. No agent starts here until{" "}
-              {node.blocked_by.length > 1 ? "they finish" : "it finishes"}.
-            </p>
-          ) : null}
-          {node.held ? (
-            <p className="meta-note">
-              Held: {node.held_by.map(nodeLink)} {node.held_by.length > 1 ? "are" : "is"} still splitting. No agent starts
-              here until the split finishes.
-            </p>
-          ) : null}
+          <HoldNotes node={node} nodeLink={nodeLink} />
           <Links links={data.links} />
           <MovingOn node={node} stages={stages} events={events} proposals={data.improvement ? data.proposals : undefined} reload={reload} />
           <div className="panel-part header-parts">
@@ -212,6 +222,7 @@ export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
               <PipelineGraph
                 node={node}
                 type={findType(stages, node.type)}
+                types={stages.types}
                 returnTo={onGlobalStage ? originalStage(node, events) : null}
               />
             </Part>
@@ -228,6 +239,7 @@ export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
           </div>
         </header>
 
+        <Subflow node={node} />
         <Description node={node} reload={reload} />
         {data.improvement ? <Proposals node={node} proposals={data.proposals} reload={reload} /> : null}
         <Messages node={node} messages={messages} events={events} stages={stages} reload={reload} />
