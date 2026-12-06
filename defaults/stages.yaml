@@ -2,7 +2,8 @@
 # Edit freely: AOP validates this file on start and shows problems in the UI.
 #
 # - A stage has `turn: agent` or `turn: human` and an optional `color`. Agent stages need a
-#   `prompt`, a file inside this file's folder.
+#   `prompt`, a file inside this file's folder, or `<extension>:<file>` for a file in the
+#   `prompts/` folder of an extension in config.yaml's `extensions:`.
 # - A type is a small graph: its `start` stage, and each stage's `next`, mapping an outcome (an
 #   agent's `next` tool call, or a human's button) to a stage in the type, another type
 #   (entering at its start), `done` or `broken_down`. `next` lives on the type, so one stage can

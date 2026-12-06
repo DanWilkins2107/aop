@@ -5,6 +5,7 @@ import type { ConfigView } from "../../shared/config/types.js";
 import { IMPROVEMENTS_PROJECT_ID } from "../../shared/improvements/improvementsProjectId.js";
 import { ConfigError } from "../shared/errors.js";
 import { aopHome, configPath, isWithin, repoAround, resolveConfigPath } from "../shared/paths.js";
+import { builtExtensionPrompts, type ExtensionPrompts } from "../stages/stagePrompt.js";
 import { loadStagesFile, promptFiles, type StageGraph } from "../stages/stages.js";
 import { parseYaml, parseYamlFile } from "../shared/yamlFile.js";
 
@@ -46,6 +47,8 @@ export interface AopConfig extends Settings {
   improvementsRepo: string | null;
   /** Each prompt file's text, by absolute path, as read with the rest. */
   prompts: Map<string, string>;
+  /** The built extensions' prompt folders, which process files can name prompts from. */
+  extensionPrompts: ExtensionPrompts;
 }
 
 const mappingSchema = z.record(z.string(), z.unknown());
@@ -60,6 +63,7 @@ function loadLinkedStages(
   key: string,
   setting: string,
   problems: string[],
+  extensions: ExtensionPrompts,
   label?: string,
 ): { path: string; graph: StageGraph } | null {
   const path = resolveConfigPath(home, setting);
@@ -67,7 +71,7 @@ function loadLinkedStages(
     problems.push(`${path}: file not found. Create it, or point "${key}" in ${file} at your process file.`);
     return null;
   }
-  const { graph, problems: stageProblems } = loadStagesFile(path, label);
+  const { graph, problems: stageProblems } = loadStagesFile(path, label, extensions);
   problems.push(...stageProblems);
   return { path, graph };
 }
@@ -78,6 +82,7 @@ function loadProjectStages(
   file: string,
   raw: unknown,
   problems: string[],
+  extensions: ExtensionPrompts,
 ): Map<string, { path: string; graph: StageGraph }> {
   const loaded = new Map<string, { path: string; graph: StageGraph }>();
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return loaded;
@@ -89,7 +94,7 @@ function loadProjectStages(
     }
     if (typeof setting !== "string" || setting.length === 0) continue; // The settings schema reports it.
     const own: string[] = [];
-    const stages = loadLinkedStages(home, file, key, setting, own, `${key} (${basename(resolveConfigPath(home, setting))})`);
+    const stages = loadLinkedStages(home, file, key, setting, own, extensions, `${key} (${basename(resolveConfigPath(home, setting))})`);
     problems.push(...own.map((problem) => (problem.startsWith(key) ? problem : `${key}: ${problem}`)));
     if (stages !== null) loaded.set(projectId, stages);
   }
@@ -101,10 +106,10 @@ function loadProjectStages(
  * links to and their prompts. Throws ConfigError with every problem found across them all.
  *
  * Reads the files every time. `aop serve` calls it once at start and passes the result down, so
- * edits apply when it next starts.
+ * edits apply when it next starts. `extensions` are the built extensions' prompt folders.
  */
-export function loadConfig(home: string = aopHome()): AopConfig {
-  return readConfig(home);
+export function loadConfig(home: string = aopHome(), extensions: ExtensionPrompts = builtExtensionPrompts()): AopConfig {
+  return readConfig(home, extensions);
 }
 
 function settingsProblems(file: string, error: z.ZodError): string[] {
@@ -124,7 +129,7 @@ export function configSourceProblems(source: string, file: string): string[] {
   return settings.success ? [] : settingsProblems(file, settings.error);
 }
 
-function readConfig(home: string): AopConfig {
+function readConfig(home: string, extensions: ExtensionPrompts): AopConfig {
   const file = configPath(home);
   if (!existsSync(file)) {
     throw new ConfigError([
@@ -145,14 +150,14 @@ function readConfig(home: string): AopConfig {
   // Still check stages.yaml when another setting is bad, so one run reports everything.
   const stagesSetting = raw["stages"];
   if (typeof stagesSetting !== "string" || stagesSetting.length === 0) throw new ConfigError(problems);
-  const stages = loadLinkedStages(home, file, "stages", stagesSetting, problems);
+  const stages = loadLinkedStages(home, file, "stages", stagesSetting, problems, extensions);
   if (stages === null) throw new ConfigError(problems);
-  const projectStages = loadProjectStages(home, file, raw["project_stages"], problems);
+  const projectStages = loadProjectStages(home, file, raw["project_stages"], problems, extensions);
 
   const improvementSetting = raw["improvement_stages"];
   const improvements =
     typeof improvementSetting === "string" && improvementSetting.length > 0
-      ? loadLinkedStages(home, file, "improvement_stages", improvementSetting, problems, "improvement_stages.yaml")
+      ? loadLinkedStages(home, file, "improvement_stages", improvementSetting, problems, extensions, "improvement_stages.yaml")
       : null;
 
   if (!settings.success || problems.length > 0) throw new ConfigError(problems);
@@ -164,6 +169,7 @@ function readConfig(home: string): AopConfig {
   }
   const config: Omit<AopConfig, "prompts"> = {
     ...settings.data,
+    extensionPrompts: extensions,
     stagesPath: stages.path,
     openFromPath: resolveConfigPath(home, settings.data.open_from),
     graph: stages.graph,
