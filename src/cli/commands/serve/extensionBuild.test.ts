@@ -31,7 +31,7 @@ function checkout(): string {
     join("web", "src", "extendable", "types.d.ts"),
     join("src", "cli", "shared", "types.d.ts"),
     join("src", "mcp", "shared", "types.d.ts"),
-    join("src", "server", "http", "extensionTypes.d.ts"),
+    join("src", "server", "shared", "types.d.ts"),
   ];
   for (const types of all) {
     put(join(root, types), readFileSync(types, "utf8"));

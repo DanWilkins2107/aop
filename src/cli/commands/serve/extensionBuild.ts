@@ -42,7 +42,7 @@ const CLI_API = { specifier: "@aop/cli", file: join("src", "cli", "shared", "typ
 const CLI_CHECK = ".cli-commands-check.ts";
 const MCP_CHECK = ".mcp-tools-check.ts";
 /** The same for the server's routes. */
-const SERVER_API = { specifier: "@aop/server", file: join("src", "server", "http", "extensionTypes.d.ts") };
+const SERVER_API = { specifier: "@aop/server", file: join("src", "server", "shared", "types.d.ts") };
 const SERVER_CHECK = ".server-routes-check.ts";
 
 /** A file that fails to compile unless `entry`'s default export satisfies `shape`, written with `Api`, the types at `api`. */

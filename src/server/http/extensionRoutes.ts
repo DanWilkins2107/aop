@@ -2,7 +2,7 @@
 // recorded in `extension-build.json`. Each entry default-exports a list of routes to add and overrides
 // of routes already there, layered in config order like the web's `extendable`. Added routes go under
 // `/api/ext/<extension>`, so every API guard applies to them and two extensions' routes can't clash.
-// Its types are `@aop/server`, which is `extensionTypes.d.ts`; the build refuses an entry exporting anything else.
+// Its types are `@aop/server`, which is `shared/types.d.ts`; the build refuses an entry exporting anything else.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import type { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { API_PREFIX } from "../../shared/http/apiPrefix.js";
 import { ApiError } from "../shared/errors.js";
-import type { Method, Route, RouteOverride, ServerLayers } from "./extensionTypes.js";
+import type { Method, Route, RouteOverride, ServerLayers } from "../shared/types.js";
 
 /** One extension's `server` entry: what it adds and overrides. */
 export interface ServerExtension {

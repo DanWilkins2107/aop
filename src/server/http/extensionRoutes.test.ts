@@ -7,7 +7,7 @@ import { notFound } from "../shared/errors.js";
 import { aopHome } from "../shared/paths.js";
 import { createApp } from "./api.js";
 import { extendRoutes, type ListedRoute, loadServerExtensions, type ServerExtension } from "./extensionRoutes.js";
-import type { Route, RouteOverride } from "./extensionTypes.js";
+import type { Route, RouteOverride } from "../shared/types.js";
 import { makeHome } from "../../../test-shared/harness.js";
 
 const hello: Route = { method: "GET", path: "/hello/:who", version: 1, handler: (c) => c.text(`Hello, ${c.req.param("who")}`) };
