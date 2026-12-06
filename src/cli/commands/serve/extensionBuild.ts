@@ -1,7 +1,8 @@
 // Compiles the registered extensions into `dist/extensions`, from a copy taken now, so later edits to
 // an extension's folder can't reach a running AOP. Type errors fail the build. What went in is
 // recorded in `dist/extensions/extension-build.json`. Web entries are only type-checked: Vite bundles
-// their staged copy into AOP's own web build.
+// their staged copy into AOP's own web build. A `prompts/` folder is copied as it is, for process files
+// to name as `<extension>:<file>`.
 
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -44,7 +45,7 @@ interface Built {
   dirty: boolean;
   /**
    * Each entry's file, relative to its folder in `dist/extensions`: compiled for the node entries,
-   * and the staged source for `web`.
+   * the staged source for `web`, and the copied folder for `prompts`.
    */
   entries: Partial<Record<EntryKind, string>>;
   /** Every file copied in, relative to the extension. */
@@ -122,7 +123,11 @@ function buildOne(root: string, extension: Extension): Built | string {
     const failed = compile(root, name, side, kinds);
     if (failed !== null) return `Extension "${name}" (${extension.path}) didn't compile:\n${failed}`;
   }
-  const entry = (kind: EntryKind) => (kind === "web" ? `../.src/${name}/${ENTRIES.web}` : ENTRIES[kind].replace(/\.ts$/, ".js"));
+  if (extension.entries.includes("prompts")) cpSync(join(staged, "prompts"), join(extensionsDir(root), name, "prompts"), { recursive: true });
+  const entry = (kind: EntryKind) => {
+    if (kind === "web") return `../.src/${name}/${ENTRIES.web}`;
+    return kind === "prompts" ? "prompts" : ENTRIES[kind].replace(/\.ts$/, ".js");
+  };
   const entries = Object.fromEntries(extension.entries.map((kind) => [kind, entry(kind)]));
   const commit = git(extension.path, ["rev-parse", "HEAD"]);
   const dirty = commit !== null && (git(extension.path, ["status", "--porcelain"]) ?? "") !== "";

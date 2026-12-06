@@ -6,12 +6,12 @@ import { basename, join } from "node:path";
 import { configPath, resolveConfigPath } from "../../../server/shared/paths.js";
 import { parseYamlFile } from "../../../server/shared/yamlFile.js";
 
-/** Each place an extension can add to, and the file it starts from there. */
-export const ENTRIES = { web: "web/index.tsx", server: "server/index.ts", cli: "cli/index.ts", mcp: "mcp/index.ts" } as const;
+/** Each place an extension can add to, and the file it starts from there. `prompts/` is a folder of stage prompts a process file can name. */
+export const ENTRIES = { web: "web/index.tsx", server: "server/index.ts", cli: "cli/index.ts", mcp: "mcp/index.ts", prompts: "prompts/" } as const;
 
 export type EntryKind = keyof typeof ENTRIES;
 
-const KINDS: EntryKind[] = ["web", "server", "cli", "mcp"];
+const KINDS: EntryKind[] = ["web", "server", "cli", "mcp", "prompts"];
 
 export interface Extension {
   /** Its folder's name. */
@@ -62,7 +62,10 @@ function readOne(home: string, setting: unknown, index: number, problems: string
     problems.push(`${key}: ${link} is a link, which an extension can't have`);
     return null;
   }
-  const entries = KINDS.filter((kind) => existsSync(join(path, ENTRIES[kind])));
+  const entries = KINDS.filter((kind) => {
+    const entry = join(path, ENTRIES[kind]);
+    return existsSync(entry) && statSync(entry).isDirectory() === ENTRIES[kind].endsWith("/");
+  });
   if (entries.length === 0) {
     problems.push(`${key}: ${path} has none of ${Object.values(ENTRIES).join(", ")}`);
     return null;

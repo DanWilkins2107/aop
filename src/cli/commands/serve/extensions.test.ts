@@ -67,6 +67,16 @@ describe("readExtensions", () => {
     expect(found).toContain(`${join(code, "empty")} has none of web/index.tsx`);
   });
 
+  it("counts a prompts folder as an entry, but not a file of that name", () => {
+    const { home, code } = setup(["prompted", "flat"]);
+    put(join(code, "prompted", "prompts", "review.md"));
+    put(join(code, "flat", "prompts"));
+    expect(problems(home)).toContain(`${join(code, "flat")} has none of`);
+    const { home: one, code: oneCode } = setup(["prompted"]);
+    put(join(oneCode, "prompted", "prompts", "review.md"));
+    expect(readExtensions(one)).toEqual({ ok: true, extensions: [{ name: "prompted", path: join(oneCode, "prompted"), entries: ["prompts"] }] });
+  });
+
   it("refuses two extensions with one name", () => {
     const { home, code } = setup(["a/ext", "b/ext"]);
     put(join(code, "a", "ext", "cli", "index.ts"));

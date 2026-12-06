@@ -36,7 +36,9 @@ function checkout(): string {
 function extension(name: string, files: Record<string, string>): Extension {
   const path = join(tempDir(), name);
   for (const [file, content] of Object.entries(files)) put(join(path, file), content);
-  const entries = (["web", "server", "cli", "mcp"] as const).filter((kind) => Object.keys(files).some((f) => f.startsWith(`${kind}/index.`)));
+  const entries = (["web", "server", "cli", "mcp", "prompts"] as const).filter((kind) =>
+    Object.keys(files).some((f) => f.startsWith(kind === "prompts" ? "prompts/" : `${kind}/index.`)),
+  );
   return { name, path, entries };
 }
 
@@ -129,6 +131,16 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     const problems = buildExtensions(root, [ext], () => {}).join("\n");
     expect(problems).toContain('Extension "reach"');
     expect(problems).toContain("../../outside.js");
+  });
+
+  it("copies a prompts folder, and records it", () => {
+    const root = checkout();
+    const ext = extension("review", { "prompts/check.md": "Check it.", "prompts/deep/more.md": "More." });
+    expect(buildExtensions(root, [ext], () => {})).toEqual([]);
+    const out = join(extensionsDir(root), "review");
+    expect(readFileSync(join(out, "prompts", "check.md"), "utf8")).toBe("Check it.");
+    expect(readFileSync(join(out, "prompts", "deep", "more.md"), "utf8")).toBe("More.");
+    expect(record(root).extensions[0]?.entries).toEqual({ prompts: "prompts" });
   });
 
   it("drops an earlier build, so a removed extension's code goes", () => {
