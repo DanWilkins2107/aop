@@ -10,6 +10,7 @@ import { groupOutcomes, runsBranches, stepOf, type StageGraph } from "../stages/
 import type { NodeRow } from "../../shared/nodes/types.js";
 import { graphFor, stageIsLive, type Graphs } from "./nodeCore.js";
 import { holdersOf } from "./nodeViews.js";
+import { stopOtherRuns } from "./claims.js";
 
 export interface BranchRow {
   id: string;
@@ -197,7 +198,7 @@ function moveFlow(db: Db, graph: StageGraph, flow: BranchRow, outcome: string): 
  */
 export function stopOtherBranches(db: Db, nodeId: string, run: { id: string; branch_id: string | null } | undefined): void {
   if (run?.branch_id == null) return;
-  db.prepare("UPDATE runs SET left_actor = 'system' WHERE node_id = ? AND status = 'running' AND id <> ?").run(nodeId, run.id);
+  stopOtherRuns(db, nodeId, run.id);
 }
 
 /** A failure reason from a branch's run names the branch, as the whole node fails. */
