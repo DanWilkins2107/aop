@@ -11,7 +11,15 @@ import { ENTRIES, type EntryKind, type Extension, SKIPPED } from "./extensions.j
 
 const NODE_ENTRIES: EntryKind[] = ["server", "cli", "mcp"];
 
-const NODE_OPTIONS = { target: "ES2023", lib: ["ES2023"], module: "NodeNext", moduleResolution: "NodeNext", types: ["node"] };
+const NODE_OPTIONS = {
+  target: "ES2023",
+  lib: ["ES2023"],
+  module: "NodeNext",
+  moduleResolution: "NodeNext",
+  types: ["node"],
+  // So imports from `@aop/mcp`, which has no runtime code, must be `import type`.
+  verbatimModuleSyntax: true,
+};
 const WEB_OPTIONS = {
   target: "ES2022",
   lib: ["ES2023", "DOM", "DOM.Iterable"],
@@ -25,8 +33,12 @@ const WEB_OPTIONS = {
 
 /** The import extensions get AOP's web types from, and the file it resolves to in the checkout. */
 const WEB_API = { specifier: "@aop/web", file: join("web", "src", "extendable", "types.d.ts") };
+/** The import extensions get AOP's MCP tool types from, and the file it resolves to in the checkout. */
+const MCP_API = { specifier: "@aop/mcp", file: join("src", "mcp", "shared", "types.d.ts") };
 /** Checks a web entry's default export, in its staged copy. */
 const WEB_CHECK = ".web-overrides-check.ts";
+/** Checks an mcp entry's default export, in its staged copy. */
+const MCP_CHECK = ".mcp-tools-check.ts";
 
 interface Built {
   name: string;
@@ -71,29 +83,46 @@ function copy(extension: Extension, to: string): void {
 
 const posix = (path: string): string => path.split("\\").join("/");
 
+interface ExportCheck {
+  /** Where `type` comes from. */
+  api: string;
+  type: string;
+  /** What the default export must satisfy, made of `type`. */
+  shape: string;
+  entry: string;
+  /** The rule, for a human reading tsc's report. */
+  rule: string;
+}
+
+/** A file that fails to type-check unless the entry's default export satisfies the shape. */
+function exportCheck({ api, type, shape, entry, rule }: ExportCheck): string {
+  return [`import type { ${type} } from "${api}";`, `import exported from "./${entry}";`, "", `// ${rule}`, `exported satisfies ${shape};`, ""].join("\n");
+}
+
 /** Type-checks one group of entries, emitting the node ones. Returns tsc's report if it failed. */
 function compile(root: string, name: string, side: "node" | "web", kinds: EntryKind[]): string | null {
   if (kinds.length === 0) return null;
   const sources = join(extensionsDir(root), ".src");
   const tsconfig = join(sources, `${name}.${side}.json`);
   const shared = { strict: true, skipLibCheck: true, rootDir: `./${name}` };
-  const api = posix(relative(sources, join(root, WEB_API.file)));
+  const typesOf = (api: { specifier: string; file: string }) => ({ [api.specifier]: [posix(relative(sources, join(root, api.file)))] });
   const compilerOptions =
     side === "node"
-      ? { ...NODE_OPTIONS, ...shared, noEmitOnError: true, outDir: `../${name}` }
-      : { ...WEB_OPTIONS, ...shared, noEmit: true, paths: { [WEB_API.specifier]: [api] } };
+      ? { ...NODE_OPTIONS, ...shared, noEmitOnError: true, outDir: `../${name}`, paths: typesOf(MCP_API) }
+      : { ...WEB_OPTIONS, ...shared, noEmit: true, paths: typesOf(WEB_API) };
   const files = kinds.map((kind) => `./${name}/${ENTRIES[kind]}`);
+  const checks: [string, string][] = [];
   if (side === "web") {
-    const check = [
-      `import type { ExtensionOverride } from "${WEB_API.specifier}";`,
-      'import overrides from "./web/index.js";',
-      "",
-      "// web/index.tsx must default-export a list of overrides.",
-      "overrides satisfies readonly ExtensionOverride[];",
-      "",
-    ];
-    writeFileSync(join(sources, name, WEB_CHECK), check.join("\n"));
-    files.push(`./${name}/${WEB_CHECK}`);
+    const rule = "web/index.tsx must default-export a list of overrides.";
+    checks.push([WEB_CHECK, exportCheck({ api: WEB_API.specifier, type: "ExtensionOverride", shape: "readonly ExtensionOverride[]", entry: "web/index.js", rule })]);
+  }
+  if (kinds.includes("mcp")) {
+    const rule = "mcp/index.ts must default-export its tools and overrides.";
+    checks.push([MCP_CHECK, exportCheck({ api: MCP_API.specifier, type: "McpExtension", shape: "McpExtension", entry: "mcp/index.js", rule })]);
+  }
+  for (const [file, text] of checks) {
+    writeFileSync(join(sources, name, file), text);
+    files.push(`./${name}/${file}`);
   }
   writeFileSync(tsconfig, JSON.stringify({ compilerOptions, files }, null, 2));
   const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
