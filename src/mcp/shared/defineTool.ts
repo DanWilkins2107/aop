@@ -1,27 +1,10 @@
 // What every MCP tool is made with: its definition turned into a registered tool, and the API's
 // answers and errors turned into tool results.
 
-import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { ApiFailure } from "./ApiFailure.js";
-import type { AopTool, ToolApi } from "./types.js";
-
-interface ToolDefinition<Shape extends z.ZodRawShape> {
-  /** snake_case, with no `aop` prefix: clients add the server's name themselves. */
-  name: string;
-  /** What the agent reads to decide when and how to use the tool. */
-  description: string;
-  /** Each argument, with a `.describe()` the agent reads. A write tool's `run_id` is added for it. */
-  input: Shape;
-  /**
-   * A tool that changes anything. It takes a required `run_id`, and every API call it makes is sent
-   * as from that run, so the server's run guard applies to it.
-   */
-  writes?: boolean;
-  annotations?: ToolAnnotations;
-  /** Returns the text the agent sees, or a whole result. Throw `ApiFailure` (as `api` does) to fail. */
-  run(args: z.output<z.ZodObject<Shape>>, api: ToolApi): Promise<string | CallToolResult>;
-}
+import type { AopTool, ToolDefinition } from "./types.js";
 
 /** The argument every write tool takes. */
 const RUN_ID_ARG = {
@@ -48,6 +31,8 @@ export function defineTool<Shape extends z.ZodRawShape>(tool: ToolDefinition<Sha
   const shape = tool.writes === true ? withRunId(tool.input) : tool.input;
   return {
     name: tool.name,
+    version: tool.version ?? 1,
+    definition: tool,
     register(server, api) {
       const input = z.object(tool.input);
       const runId = z.object(RUN_ID_ARG);
