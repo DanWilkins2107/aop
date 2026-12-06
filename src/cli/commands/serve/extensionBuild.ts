@@ -1,6 +1,7 @@
 // Compiles the registered extensions into `dist/extensions`, from a copy taken now, so later edits to
 // an extension's folder can't reach a running AOP. Type errors fail the build. What went in is
-// recorded in `dist/extensions/extension-build.json`.
+// recorded in `dist/extensions/extension-build.json`. Web entries are only type-checked: Vite bundles
+// their staged copy into AOP's own web build.
 
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -18,7 +19,14 @@ const WEB_OPTIONS = {
   moduleResolution: "Bundler",
   jsx: "react-jsx",
   types: [],
+  // So imports from `@aop/web`, which has no runtime code, must be `import type`.
+  verbatimModuleSyntax: true,
 };
+
+/** The import extensions get AOP's web types from, and the file it resolves to in the checkout. */
+const WEB_API = { specifier: "@aop/web", file: join("web", "src", "extendable", "types.d.ts") };
+/** Checks a web entry's default export, in its staged copy. */
+const WEB_CHECK = ".web-overrides-check.ts";
 
 interface Built {
   name: string;
@@ -27,7 +35,10 @@ interface Built {
   commit: string | null;
   /** Whether it had changes not in that commit. */
   dirty: boolean;
-  /** Each entry's compiled file, under its folder in `dist/extensions`. */
+  /**
+   * Each entry's file, relative to its folder in `dist/extensions`: compiled for the node entries,
+   * and the staged source for `web`.
+   */
   entries: Partial<Record<EntryKind, string>>;
   /** Every file copied in, relative to the extension. */
   files: string[];
@@ -58,20 +69,32 @@ function copy(extension: Extension, to: string): void {
   });
 }
 
-/** Type-checks and emits one group of entries, returning tsc's report if it failed. */
+const posix = (path: string): string => path.split("\\").join("/");
+
+/** Type-checks one group of entries, emitting the node ones. Returns tsc's report if it failed. */
 function compile(root: string, name: string, side: "node" | "web", kinds: EntryKind[]): string | null {
   if (kinds.length === 0) return null;
   const sources = join(extensionsDir(root), ".src");
   const tsconfig = join(sources, `${name}.${side}.json`);
-  const compilerOptions = {
-    ...(side === "node" ? NODE_OPTIONS : WEB_OPTIONS),
-    strict: true,
-    skipLibCheck: true,
-    noEmitOnError: true,
-    rootDir: `./${name}`,
-    outDir: `../${name}`,
-  };
+  const shared = { strict: true, skipLibCheck: true, rootDir: `./${name}` };
+  const api = posix(relative(sources, join(root, WEB_API.file)));
+  const compilerOptions =
+    side === "node"
+      ? { ...NODE_OPTIONS, ...shared, noEmitOnError: true, outDir: `../${name}` }
+      : { ...WEB_OPTIONS, ...shared, noEmit: true, paths: { [WEB_API.specifier]: [api] } };
   const files = kinds.map((kind) => `./${name}/${ENTRIES[kind]}`);
+  if (side === "web") {
+    const check = [
+      `import type { ExtensionOverride } from "${WEB_API.specifier}";`,
+      'import overrides from "./web/index.js";',
+      "",
+      "// web/index.tsx must default-export a list of overrides.",
+      "overrides satisfies readonly ExtensionOverride[];",
+      "",
+    ];
+    writeFileSync(join(sources, name, WEB_CHECK), check.join("\n"));
+    files.push(`./${name}/${WEB_CHECK}`);
+  }
   writeFileSync(tsconfig, JSON.stringify({ compilerOptions, files }, null, 2));
   const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
   const result = spawnSync(process.execPath, [tsc, "-p", tsconfig], { cwd: sources, encoding: "utf8" });
@@ -83,16 +106,18 @@ function buildOne(root: string, extension: Extension): Built | string {
   const { name } = extension;
   const staged = join(extensionsDir(root), ".src", name);
   copy(extension, staged);
+  const files = filesIn(staged);
   const node = NODE_ENTRIES.filter((kind) => extension.entries.includes(kind));
   const web = extension.entries.includes("web") ? (["web"] as EntryKind[]) : [];
   for (const [side, kinds] of [["node", node], ["web", web]] as const) {
     const failed = compile(root, name, side, kinds);
     if (failed !== null) return `Extension "${name}" (${extension.path}) didn't compile:\n${failed}`;
   }
-  const entries = Object.fromEntries(extension.entries.map((kind) => [kind, ENTRIES[kind].replace(/\.tsx?$/, ".js")]));
+  const entry = (kind: EntryKind) => (kind === "web" ? `../.src/${name}/${ENTRIES.web}` : ENTRIES[kind].replace(/\.ts$/, ".js"));
+  const entries = Object.fromEntries(extension.entries.map((kind) => [kind, entry(kind)]));
   const commit = git(extension.path, ["rev-parse", "HEAD"]);
   const dirty = commit !== null && (git(extension.path, ["status", "--porcelain"]) ?? "") !== "";
-  return { name, path: extension.path, commit, dirty, entries, files: filesIn(staged) };
+  return { name, path: extension.path, commit, dirty, entries, files };
 }
 
 /**

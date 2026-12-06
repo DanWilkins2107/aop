@@ -23,10 +23,12 @@ function put(path: string, content: string): void {
   writeFileSync(path, content);
 }
 
-/** A checkout to build into, using this repo's packages. */
+/** A checkout to build into, using this repo's packages and web types. */
 function checkout(): string {
   const root = tempDir();
   symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
+  const types = join("web", "src", "extendable", "types.d.ts");
+  put(join(root, types), readFileSync(types, "utf8"));
   return root;
 }
 
@@ -49,7 +51,16 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     const ext = extension("hello", {
       "server/index.ts": 'import { greet } from "./greet.js";\nexport default { greeting: greet("server") };\n',
       "server/greet.ts": "export const greet = (who: string): string => `hello ${who}`;\n",
-      "web/index.tsx": 'import { useState } from "react";\nexport default function Hello() {\n  const [n] = useState(1);\n  return <b>{n}</b>;\n}\n',
+      "web/index.tsx": [
+        'import { useState } from "react";',
+        'import type { ExtendableProps } from "@aop/web";',
+        "function Hello({ Original }: ExtendableProps<() => null>) {",
+        "  const [n] = useState(1);",
+        "  return <b>{n}<Original /></b>;",
+        "}",
+        'export default [{ id: "aop.test.Hello", version: 1, component: Hello }];',
+        "",
+      ].join("\n"),
       "package.json": '{ "type": "commonjs" }',
       "node_modules/junk/index.js": "",
     });
@@ -60,9 +71,11 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
 
     const out = join(extensionsDir(root), "hello");
     expect(readFileSync(join(out, "server", "index.js"), "utf8")).toContain('from "./greet.js"');
-    expect(existsSync(join(out, "web", "index.js"))).toBe(true);
+    // Vite bundles the web entry from its staged copy, so tsc only checks it.
+    expect(existsSync(join(out, "web"))).toBe(false);
     const [built] = record(root).extensions;
-    expect(built).toMatchObject({ name: "hello", commit: null, entries: { web: "web/index.js", server: "server/index.js" } });
+    expect(built).toMatchObject({ name: "hello", commit: null, entries: { web: "../.src/hello/web/index.tsx", server: "server/index.js" } });
+    expect(existsSync(join(out, "../.src/hello/web/index.tsx"))).toBe(true);
     expect(built?.files.toSorted()).toEqual(["server/greet.ts", "server/index.ts", "web/index.tsx"]);
     expect(log.join("\n")).toContain("server/greet.ts");
   });
@@ -74,6 +87,14 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     expect(problems.join("\n")).toContain(`Extension "broken" (${ext.path}) didn't compile`);
     expect(record(root).problems).toEqual(problems);
     expect(existsSync(join(extensionsDir(root), "broken", "cli", "index.js"))).toBe(false);
+  });
+
+  it("refuses a web entry that doesn't export a list of overrides", () => {
+    const root = checkout();
+    const ext = extension("lone", { "web/index.tsx": "export default function Lone() {\n  return <b />;\n}\n" });
+    const problems = buildExtensions(root, [ext], () => {}).join("\n");
+    expect(problems).toContain('Extension "lone"');
+    expect(problems).toContain("ExtensionOverride");
   });
 
   it("refuses code outside the extension's folder", () => {
