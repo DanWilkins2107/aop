@@ -152,7 +152,9 @@ function promptStage(node: NodeRow): string {
 function improvementSections(db: Db, config: AopConfig, nodeId: string): string[] {
   const improvement = getImprovement(db, config, nodeId);
   const source = improvement.source;
-  const prompts = allPromptFiles(config);
+  // An extension's prompts are a build's copy, so a change to them goes to the extension itself.
+  const built = [...config.extensionPrompts.values()];
+  const prompts = allPromptFiles(config).filter((path) => !built.some((folder) => isWithin(path, folder)));
   const repo = config.improvementsRepo === null ? null : canonicalPath(config.improvementsRepo);
   /** Where a proposal's file is in that repo, which is where a PR's worktree has it. */
   const inRepo = (path: string) => {

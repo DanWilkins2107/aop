@@ -1,14 +1,14 @@
 // Parses and validates `stages.yaml` into a `StageGraph`. The built-in stages are named in
 // `src/shared/stages/`.
 
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname } from "node:path";
 import { z } from "zod";
 import type { Turn } from "../../shared/nodes/types.js";
 import type { StagesView, TypeView } from "../../shared/stages/types.js";
 import { FINISHED_STAGES } from "../../shared/stages/finishedStages.js";
 import { isBuiltIn } from "../../shared/stages/isBuiltIn.js";
 import { parseYaml, parseYamlFile } from "../shared/yamlFile.js";
+import { builtExtensionPrompts, type ExtensionPrompts, stagePrompt } from "./stagePrompt.js";
 
 
 interface StageDef {
@@ -123,6 +123,7 @@ function validateStages(
   baseDir: string,
   /** How problems name the file, such as `improvement_stages.yaml`. */
   fileLabel = "stages.yaml",
+  extensions: ExtensionPrompts = builtExtensionPrompts(),
 ): { graph: StageGraph; problems: string[] } {
   const problems: string[] = [];
   const graph: StageGraph = { start: "", stages: new Map(), types: new Map() };
@@ -157,15 +158,9 @@ function validateStages(
       if (stage.data.prompt === undefined) {
         problems.push(`${label}: agent stage has no prompt`);
       } else {
-        const promptPath = resolve(baseDir, stage.data.prompt);
-        if (!existsSync(promptPath) || !statSync(promptPath).isFile()) {
-          problems.push(`${label}: prompt file not found: ${promptPath}`);
-        } else if (!isInside(baseDir, promptPath)) {
-          // A prompt goes straight to an agent, so a shared process file mustn't be able to point
-          // it at the user's own files, such as keys or credentials.
-          problems.push(`${label}: prompt must be in the stages file's folder: ${stage.data.prompt}`);
-        }
-        def.prompt = promptPath;
+        const prompt = stagePrompt(label, stage.data.prompt, baseDir, extensions);
+        if (prompt.problem !== null) problems.push(prompt.problem);
+        def.prompt = prompt.path;
       }
     }
     graph.stages.set(name, def);
@@ -383,12 +378,6 @@ function cycleFrom(graph: StageGraph, start: string): string[] | null {
   return walk(start, []);
 }
 
-/** Whether `path` is inside `folder`, once symlinks are followed on both. Both must exist. */
-function isInside(folder: string, path: string): boolean {
-  const rel = relative(realpathSync.native(folder), realpathSync.native(path));
-  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
-
 /** What the UI needs to draw a process. Leaves out prompt paths, which are the server's business. */
 export function describeStages(graph: StageGraph): StagesView {
   return {
@@ -417,13 +406,13 @@ export function describeStages(graph: StageGraph): StagesView {
   };
 }
 
-/** Returns the parsed file and every problem in it. Never throws for bad content. */
-export function loadStagesFile(path: string, fileLabel?: string): { graph: StageGraph; problems: string[] } {
+/** Returns the parsed file and every problem in it. Never throws for bad content. `extensions` are the prompts it may name as `<extension>:<file>`. */
+export function loadStagesFile(path: string, fileLabel?: string, extensions?: ExtensionPrompts): { graph: StageGraph; problems: string[] } {
   const parsed = parseYamlFile(path);
   if (!parsed.ok) {
     return { graph: { start: "", stages: new Map(), types: new Map() }, problems: parsed.problems };
   }
-  return validateStages(parsed.value, dirname(path), fileLabel);
+  return validateStages(parsed.value, dirname(path), fileLabel, extensions);
 }
 
 /** Every problem in `source` as the contents of the process file at `path`, which needn't exist yet. */
