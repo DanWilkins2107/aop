@@ -9,6 +9,7 @@ const usage = ["aop ps [--json]"];
 /** Lists the agent processes the server knows of. */
 export const ps: Command = {
   name: "ps",
+  version: 1,
   usage,
   async run(c, argv) {
     const json = onlyJson(argv, usage);

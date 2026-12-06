@@ -10,6 +10,7 @@ const usage = ["aop stop <node> [--json]"];
 /** Stops the agent running on a node, as the UI's Stop run does. The node stays put, claimed by the human. */
 export const stop: Command = {
   name: "stop",
+  version: 1,
   usage,
   async run(c, argv) {
     const { values, positionals } = args(argv, usage, JSON_OPTION);

@@ -9,7 +9,7 @@ import { serve } from "./serve/serve.js";
 import { steer } from "./steer.js";
 import { stop } from "./stop.js";
 
-/** Every `aop` command, in the order the help lists them. */
+/** Every `aop` command of AOP's own, in the order the help lists them. */
 export const COMMANDS: readonly Command[] = [init, project, serve, steer, stop, release, logs, ps, reap];
 
 /** Each command's usage, by name. */
