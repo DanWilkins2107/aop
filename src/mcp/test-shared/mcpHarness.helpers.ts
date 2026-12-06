@@ -8,6 +8,7 @@ import { createApp } from "../../server/http/api.js";
 import { getNodeRow } from "../../server/nodes/nodes.js";
 import { beginRun, closeRun, runningRuns } from "../../server/runs/runs.js";
 import { harness, type Harness } from "../../../test-shared/harness.js";
+import type { AopTool } from "../shared/types.js";
 import { resultText } from "./resultText.helpers.js";
 
 export interface McpHarness extends Harness {
@@ -32,12 +33,12 @@ export interface McpHarness extends Harness {
  * A `harness()`, plus an MCP client talking to the MCP app over the same database, in-process. Call it
  * inside a test or `beforeEach`: it closes itself when the test finishes.
  */
-export async function mcpHarness(overrides: Record<string, string> = {}): Promise<McpHarness> {
+export async function mcpHarness(overrides: Record<string, string> = {}, tools?: readonly AopTool[]): Promise<McpHarness> {
   const h = harness(overrides);
   // Rebuilt when the harness restarts with a new config.
-  let built = { config: h.config(), app: createMcpApp(createApp(h.db, { config: h.config() })) };
+  let built = { config: h.config(), app: createMcpApp(createApp(h.db, { config: h.config() }), tools) };
   const mcpApp = () => {
-    if (built.config !== h.config()) built = { config: h.config(), app: createMcpApp(createApp(h.db, { config: h.config() })) };
+    if (built.config !== h.config()) built = { config: h.config(), app: createMcpApp(createApp(h.db, { config: h.config() }), tools) };
     return built.app;
   };
   const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1${MCP_PATH}`), {

@@ -11,7 +11,15 @@ import { ENTRIES, type EntryKind, type Extension, SKIPPED } from "./extensions.j
 
 const NODE_ENTRIES: EntryKind[] = ["server", "cli", "mcp"];
 
-const NODE_OPTIONS = { target: "ES2023", lib: ["ES2023"], module: "NodeNext", moduleResolution: "NodeNext", types: ["node"] };
+const NODE_OPTIONS = {
+  target: "ES2023",
+  lib: ["ES2023"],
+  module: "NodeNext",
+  moduleResolution: "NodeNext",
+  types: ["node"],
+  // So imports from `@aop/cli` and `@aop/mcp`, which have no runtime code, must be `import type`.
+  verbatimModuleSyntax: true,
+};
 const WEB_OPTIONS = {
   target: "ES2022",
   lib: ["ES2023", "DOM", "DOM.Iterable"],
@@ -25,11 +33,14 @@ const WEB_OPTIONS = {
 
 /** The import extensions get AOP's web types from, and the file it resolves to in the checkout. */
 const WEB_API = { specifier: "@aop/web", file: join("web", "src", "extendable", "types.d.ts") };
+/** The import extensions get AOP's MCP tool types from, and the file it resolves to in the checkout. */
+const MCP_API = { specifier: "@aop/mcp", file: join("src", "mcp", "shared", "types.d.ts") };
 /** Checks a web entry's default export, in its staged copy. */
 const WEB_CHECK = ".web-overrides-check.ts";
-/** The same for the CLI. Its check compiles to a file of no use, which is removed. */
+/** The CLI's types, and checks for cli and mcp entries. Those checks compile to files of no use, which are removed. */
 const CLI_API = { specifier: "@aop/cli", file: join("src", "cli", "shared", "types.d.ts") };
 const CLI_CHECK = ".cli-commands-check.ts";
+const MCP_CHECK = ".mcp-tools-check.ts";
 /** The same for the server's routes. */
 const SERVER_API = { specifier: "@aop/server", file: join("src", "server", "http", "extensionTypes.d.ts") };
 const SERVER_CHECK = ".server-routes-check.ts";
@@ -81,7 +92,7 @@ function copy(extension: Extension, to: string): void {
 
 const posix = (path: string): string => path.split("\\").join("/");
 
-/** The checks of what each of `kinds` default-exports, as [file, contents]. */
+/** The checks on one group of entries' default exports: file name and contents. */
 function exportChecks(side: "node" | "web", kinds: EntryKind[]): [string, string][] {
   const checks: [string, string][] = [];
   if (side === "web") {
@@ -91,6 +102,10 @@ function exportChecks(side: "node" | "web", kinds: EntryKind[]): [string, string
   if (kinds.includes("cli")) {
     const what = "cli/index.ts must default-export a list of commands and overrides.";
     checks.push([CLI_CHECK, exportCheck(CLI_API.specifier, "Api.CliLayers", "./cli/index.js", what)]);
+  }
+  if (kinds.includes("mcp")) {
+    const what = "mcp/index.ts must default-export its tools and overrides.";
+    checks.push([MCP_CHECK, exportCheck(MCP_API.specifier, "Api.McpExtension", "./mcp/index.js", what)]);
   }
   if (kinds.includes("server")) {
     const what = "server/index.ts must default-export a list of routes and overrides.";
@@ -106,7 +121,11 @@ function compile(root: string, name: string, side: "node" | "web", kinds: EntryK
   const tsconfig = join(sources, `${name}.${side}.json`);
   const shared = { strict: true, skipLibCheck: true, rootDir: `./${name}` };
   const api = (file: string) => [posix(relative(sources, join(root, file)))];
-  const nodePaths = { [CLI_API.specifier]: api(CLI_API.file), [SERVER_API.specifier]: api(SERVER_API.file) };
+  const nodePaths = {
+    [CLI_API.specifier]: api(CLI_API.file),
+    [MCP_API.specifier]: api(MCP_API.file),
+    [SERVER_API.specifier]: api(SERVER_API.file),
+  };
   const compilerOptions =
     side === "node"
       ? { ...NODE_OPTIONS, ...shared, noEmitOnError: true, outDir: `../${name}`, paths: nodePaths }
@@ -119,7 +138,7 @@ function compile(root: string, name: string, side: "node" | "web", kinds: EntryK
   writeFileSync(tsconfig, JSON.stringify({ compilerOptions, files }, null, 2));
   const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
   const result = spawnSync(process.execPath, [tsc, "-p", tsconfig], { cwd: sources, encoding: "utf8" });
-  for (const check of [CLI_CHECK, SERVER_CHECK]) rmSync(join(extensionsDir(root), name, check.replace(/\.ts$/, ".js")), { force: true });
+  for (const check of [CLI_CHECK, MCP_CHECK, SERVER_CHECK]) rmSync(join(extensionsDir(root), name, check.replace(/\.ts$/, ".js")), { force: true });
   if (result.status === 0) return null;
   return `${result.stdout}${result.stderr}`.trim() || `tsc exited with ${result.status ?? result.signal}`;
 }

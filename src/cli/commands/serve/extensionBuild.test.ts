@@ -23,13 +23,14 @@ function put(path: string, content: string): void {
   writeFileSync(path, content);
 }
 
-/** A checkout to build into, using this repo's packages and extension types. */
+/** A checkout to build into, using this repo's packages and the types extensions build against. */
 function checkout(): string {
   const root = tempDir();
   symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
   const all = [
     join("web", "src", "extendable", "types.d.ts"),
     join("src", "cli", "shared", "types.d.ts"),
+    join("src", "mcp", "shared", "types.d.ts"),
     join("src", "server", "http", "extensionTypes.d.ts"),
   ];
   for (const types of all) {
@@ -107,6 +108,40 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     const problems = buildExtensions(root, [ext], () => {}).join("\n");
     expect(problems).toContain('Extension "lone"');
     expect(problems).toContain("ExtensionOverride");
+  });
+
+  it("compiles an mcp entry against AOP's tool types", () => {
+    const root = checkout();
+    const ext = extension("pr-gallery", {
+      "mcp/index.ts": [
+        'import { z } from "zod";',
+        'import type { McpExtension, ToolDefinition, ToolOverride } from "@aop/mcp";',
+        "",
+        'const input = { name: z.string().describe("Who to greet.") };',
+        "const hello: ToolDefinition<typeof input> = {",
+        '  name: "pr_gallery_hello",',
+        '  description: "Greets someone.",',
+        "  input,",
+        "  run: async ({ name }) => `Hello ${name}`,",
+        "};",
+        'const next: ToolOverride = { tool: "next", version: 1, run: (args, api, original) => original(args, api) };',
+        "",
+        "export default { tools: [hello], overrides: [next] } satisfies McpExtension;",
+        "",
+      ].join("\n"),
+    });
+    expect(buildExtensions(root, [ext], () => {})).toEqual([]);
+    expect(record(root).extensions[0]?.entries).toEqual({ mcp: "mcp/index.js" });
+    expect(readFileSync(join(extensionsDir(root), "pr-gallery", "mcp", "index.js"), "utf8")).not.toContain("@aop/mcp");
+    expect(existsSync(join(extensionsDir(root), "pr-gallery", ".mcp-tools-check.js"))).toBe(false);
+  });
+
+  it("refuses an mcp entry that doesn't export its tools and overrides", () => {
+    const root = checkout();
+    const ext = extension("odd", { "mcp/index.ts": "export default [{ name: 'odd_tool' }];\n" });
+    const problems = buildExtensions(root, [ext], () => {}).join("\n");
+    expect(problems).toContain('Extension "odd"');
+    expect(problems).toContain("McpExtension");
   });
 
   it("compiles a cli entry typed by @aop/cli, leaving out its check", () => {
