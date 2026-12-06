@@ -32,12 +32,20 @@ function RunRow({ run, now }: { run: RunView; now: number }) {
   const output = run.output_tokens === null ? "" : `, ${run.output_tokens} output tokens`;
   return (
     <tr>
-      <td title={`Run ${run.id}`}>{humanize(run.stage)}</td>
+      <td title={`Run ${run.id}`}>
+        {humanize(run.stage)}
+        {run.branch !== null ? <span className="run-branch muted">{run.branch}</span> : null}
+      </td>
       <td title={run.started_at}>{formatStart(run.started_at)}</td>
       <td>{formatDuration(end - new Date(run.started_at).getTime())}</td>
       <td>{runEnding(run.ending)}</td>
       <td className="num" title={`${context}${output}`}>
         {formatTokens(run.context_tokens)}
+      </td>
+      <td>
+        <a href={urls.runLog(run.id)} target="_blank" rel="noreferrer" className="muted" aria-label={`Log of run ${shortRunId(run.id)}`}>
+          Log
+        </a>
       </td>
     </tr>
   );
@@ -100,6 +108,9 @@ export const Runs = extendable("aop.node.Runs", 1, function Runs({ node }: { nod
               <th scope="col">Ended</th>
               <th scope="col" className="num" title="Context consumed: the size of the run's latest turn, in tokens">
                 Context
+              </th>
+              <th scope="col">
+                <span className="visually-hidden">Log</span>
               </th>
             </tr>
           </thead>

@@ -1,6 +1,8 @@
 import { exportsOf, isTest, within } from "./source.js";
 
 const TYPES_FILE = "types.ts";
+/** A folder's types as a declaration file, for code outside AOP to build against. */
+const TYPES_DECLARATIONS = "types.d.ts";
 const sameName = (file: string, name: string) => plain(file.replace(/\.ts$/, "")) === plain(name);
 const plain = (name: string) => name.replaceAll("_", "").toLowerCase();
 
@@ -19,7 +21,7 @@ function fileProblems(file: string, text: string): string[] {
   const base = file.slice(file.lastIndexOf("/") + 1);
   const { exports, unreadable } = exportsOf(text);
   const problems = unreadable.map((line) => `${file}: \`${line}\` isn't a declaration: export each thing where it's declared`);
-  if (base === TYPES_FILE) {
+  if (base === TYPES_FILE || base === TYPES_DECLARATIONS) {
     for (const { name, isType } of exports) if (!isType) problems.push(`${file}: exports ${name}, which isn't a type: give it a file of its own`);
     return problems;
   }

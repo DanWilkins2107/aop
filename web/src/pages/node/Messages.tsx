@@ -10,6 +10,7 @@ import { Markdown } from "../../components/Markdown.js";
 import { messageVisits, type StageVisit, type VisitEntry } from "../../lib/messageVisits.js";
 import { humanize, timeAgo, toTarget } from "../../lib/format.js";
 import { accentOf, stageColor } from "../../lib/stageStyle.js";
+import { branchName } from "../../lib/subflow.js";
 import { useAction } from "../../lib/useAction.js";
 import { extendable } from "../../extendable/extendable.js";
 
@@ -88,6 +89,11 @@ function Visit({
           >
             <div className="message-meta">
               <span className="message-author">{humanize(message.author)}</span>
+              {message.branch !== null ? (
+                <span className="message-branch" title={`Branch ${message.branch}`}>
+                  {humanize(branchName(message.branch))}
+                </span>
+              ) : null}
               <span className="message-context" title={message.created_at}>
                 {timeAgo(message.created_at)}
               </span>
