@@ -27,6 +27,13 @@ const WEB_OPTIONS = {
 const WEB_API = { specifier: "@aop/web", file: join("web", "src", "extendable", "types.d.ts") };
 /** Checks a web entry's default export, in its staged copy. */
 const WEB_CHECK = ".web-overrides-check.ts";
+/** The same for the CLI. Its check compiles to a file of no use, which is removed. */
+const CLI_API = { specifier: "@aop/cli", file: join("src", "cli", "shared", "types.d.ts") };
+const CLI_CHECK = ".cli-commands-check.ts";
+
+/** A file that fails to compile unless `entry`'s default export satisfies `shape`, written with `Api`, the types at `api`. */
+const exportCheck = (api: string, shape: string, entry: string, what: string) =>
+  [`import type * as Api from "${api}";`, `import layers from "${entry}";`, "", `// ${what}`, `layers satisfies ${shape};`, ""].join("\n");
 
 interface Built {
   name: string;
@@ -77,27 +84,29 @@ function compile(root: string, name: string, side: "node" | "web", kinds: EntryK
   const sources = join(extensionsDir(root), ".src");
   const tsconfig = join(sources, `${name}.${side}.json`);
   const shared = { strict: true, skipLibCheck: true, rootDir: `./${name}` };
-  const api = posix(relative(sources, join(root, WEB_API.file)));
+  const api = (file: string) => [posix(relative(sources, join(root, file)))];
   const compilerOptions =
     side === "node"
-      ? { ...NODE_OPTIONS, ...shared, noEmitOnError: true, outDir: `../${name}` }
-      : { ...WEB_OPTIONS, ...shared, noEmit: true, paths: { [WEB_API.specifier]: [api] } };
+      ? { ...NODE_OPTIONS, ...shared, noEmitOnError: true, outDir: `../${name}`, paths: { [CLI_API.specifier]: api(CLI_API.file) } }
+      : { ...WEB_OPTIONS, ...shared, noEmit: true, paths: { [WEB_API.specifier]: api(WEB_API.file) } };
   const files = kinds.map((kind) => `./${name}/${ENTRIES[kind]}`);
+  const checks: [string, string][] = [];
   if (side === "web") {
-    const check = [
-      `import type { ExtensionOverride } from "${WEB_API.specifier}";`,
-      'import overrides from "./web/index.js";',
-      "",
-      "// web/index.tsx must default-export a list of overrides.",
-      "overrides satisfies readonly ExtensionOverride[];",
-      "",
-    ];
-    writeFileSync(join(sources, name, WEB_CHECK), check.join("\n"));
-    files.push(`./${name}/${WEB_CHECK}`);
+    const what = "web/index.tsx must default-export a list of overrides.";
+    checks.push([WEB_CHECK, exportCheck(WEB_API.specifier, "readonly Api.ExtensionOverride[]", "./web/index.js", what)]);
+  }
+  if (kinds.includes("cli")) {
+    const what = "cli/index.ts must default-export a list of commands and overrides.";
+    checks.push([CLI_CHECK, exportCheck(CLI_API.specifier, "Api.CliLayers", "./cli/index.js", what)]);
+  }
+  for (const [file, check] of checks) {
+    writeFileSync(join(sources, name, file), check);
+    files.push(`./${name}/${file}`);
   }
   writeFileSync(tsconfig, JSON.stringify({ compilerOptions, files }, null, 2));
   const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
   const result = spawnSync(process.execPath, [tsc, "-p", tsconfig], { cwd: sources, encoding: "utf8" });
+  rmSync(join(extensionsDir(root), name, CLI_CHECK.replace(/\.ts$/, ".js")), { force: true });
   if (result.status === 0) return null;
   return `${result.stdout}${result.stderr}`.trim() || `tsc exited with ${result.status ?? result.signal}`;
 }
