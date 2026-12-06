@@ -16,6 +16,8 @@ const BOUNDARIES: Boundaries = {
   // A tool reaches the board only through `ToolApi`, never the server's own code.
   "src/mcp/tools": { folders: ["src/mcp/shared", "src/shared"] },
   "src/mcp/shared": { folders: ["src/shared"] },
+  // Extensions' tools are made and stacked on AOP's from the registry, never the server's code.
+  "src/mcp/extensions": { folders: ["src/mcp/shared", "src/mcp/tools", "src/shared"] },
   // What's left is `server.ts`, the one file that builds the API app the tools call.
   "src/mcp": { folders: ["src/shared", "src/server"] },
   // The server's folders import only downward: http, then runs, improvements and schedule, then nodes and

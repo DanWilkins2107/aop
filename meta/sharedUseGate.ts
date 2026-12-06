@@ -50,8 +50,10 @@ function sharedImports(file: string, text: string, shared: string) {
 function unsharedExports(sources: Record<string, string>, shared: string, usersOf: Map<string, Set<string>>): string[] {
   const problems: string[] = [];
   const sharedFiles = Object.entries(sources).filter(([file]) => within(file, shared) && !isTest(file));
+  // A declaration file is the types code outside AOP builds against, so its exports are for that code.
+  const checked = sharedFiles.filter(([file]) => !file.endsWith(".d.ts"));
   const sharedCode = sharedFiles.map(([, text]) => withoutComments(text)).join("\n");
-  for (const [file, text] of sharedFiles) {
+  for (const [file, text] of checked) {
     for (const { name } of exportsOf(text).exports) {
       const by = [...(usersOf.get(`${file}#${name}`) ?? [])].toSorted();
       const mentions = sharedCode.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0;

@@ -48,4 +48,10 @@ describe("sharedUseProblems", () => {
       ),
     ).toEqual(["src/mcp/shared/b.ts: only src/mcp/tools/x.ts imports one: move it there"]);
   });
+
+  it("leaves a declaration file's exports alone: they're for code outside AOP", () => {
+    expect(
+      sharedUseProblems({ "src/mcp/shared/types.d.ts": "export interface ForExtensions {}" }, { shared: "src/mcp/shared", users: ["src/mcp"], byFile: true }),
+    ).toEqual([]);
+  });
 });
