@@ -10,6 +10,7 @@ const usage = ["aop project add <path> [--json]"];
 /** Registers a repo as a project. */
 export const project: Command = {
   name: "project",
+  version: 1,
   usage,
   async run(c, argv) {
     const { values, positionals } = args(argv, usage, JSON_OPTION);

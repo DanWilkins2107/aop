@@ -6,6 +6,7 @@ const usage = ["aop serve [--port <port>] [--agents <n>]"];
 /** Runs the server in this process. Before any command loads, `main.ts` rebuilds it, with its extensions, using `selfBuild.ts`. */
 export const serve: Command = {
   name: "serve",
+  version: 1,
   usage,
   async run(_c, argv) {
     // Loaded here because every other command only talks HTTP, and shouldn't need the database's native module.
