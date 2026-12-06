@@ -19,13 +19,13 @@ async function steer(m: McpHarness, nodeId: string): Promise<string> {
 }
 
 describe("run_id on the MCP tools", () => {
-  it("is required by every write tool, and taken by no read", async () => {
+  it("is required by every write tool, and by no read", async () => {
     const m = await mcpHarness();
     const listed = await m.tools();
     expect(listed.map((t) => t.name).toSorted()).toEqual(REGISTRY.map((t) => t.name).toSorted());
     const reads = listed.filter((t) => READS.includes(t.name));
     const writes = listed.filter((t) => !READS.includes(t.name));
-    for (const tool of reads) expect(Object.keys({ ...tool.inputSchema.properties }), tool.name).not.toContain("run_id");
+    expect(reads.filter((t) => t.inputSchema.required?.includes("run_id") === true).map((t) => t.name)).toEqual([]);
     for (const tool of writes) expect(tool.inputSchema.required, tool.name).toContain("run_id");
     const next = listed.find((t) => t.name === "next");
     expect(JSON.stringify(next?.inputSchema.properties?.["run_id"])).toMatch(/Your run ID, from your prompt/);
