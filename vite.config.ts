@@ -9,7 +9,7 @@ const ownOrigins = [`http://localhost:${DEV_PORT}`, `http://127.0.0.1:${DEV_PORT
 
 export default defineConfig({
   root: "web",
-  plugins: [react(), overridesPlugin()],
+  plugins: [react(), overridesPlugin(import.meta.dirname)],
   build: { outDir: "../dist/web", emptyOutDir: true },
   server: {
     host: "127.0.0.1",

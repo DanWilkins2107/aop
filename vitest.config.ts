@@ -22,7 +22,8 @@ const INTEGRATION = [
 ];
 
 export default defineConfig({
-  plugins: [overridesPlugin()],
+  // Tests see AOP's own components, whatever extensions the checkout last built.
+  plugins: [overridesPlugin(null)],
   test: {
     // Points AOP_HOME at a temp dir before any test code runs.
     setupFiles: ["test-shared/setup.ts"],
