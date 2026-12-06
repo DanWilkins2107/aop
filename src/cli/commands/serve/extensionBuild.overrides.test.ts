@@ -1,4 +1,3 @@
-import react from "@vitejs/plugin-react";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -6,9 +5,9 @@ import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildExtensions } from "../../src/cli/commands/serve/extensionBuild.js";
-import type { Extension } from "../../src/cli/commands/serve/extensions.js";
-import { overridesModule, overridesPlugin } from "../../web/overridesPlugin.js";
+import { buildExtensions } from "./extensionBuild.js";
+import type { Extension } from "./extensions.js";
+import { overridesModule, overridesPlugin } from "../../../../web/overridesPlugin.js";
 
 let dirs: string[] = [];
 afterEach(() => {
@@ -42,6 +41,13 @@ function webExtension(name: string, index: string): Extension {
   return { name, path, entries: ["web"] };
 }
 
+const isComponent = (value: unknown): value is FunctionComponent<{ source: string }> => typeof value === "function";
+
+function component(value: unknown): FunctionComponent<{ source: string }> {
+  if (!isComponent(value)) throw new Error("not a component");
+  return value;
+}
+
 /** Wraps Markdown in a `<section>` carrying `label`. */
 const wrapMarkdown = (label: string) =>
   [
@@ -68,12 +74,13 @@ describe("overridesPlugin", { timeout: 120_000 }, () => {
       root: resolve("web"),
       logLevel: "silent",
       appType: "custom",
-      plugins: [react(), overridesPlugin(root)],
+      oxc: { jsx: { runtime: "automatic" } },
+      plugins: [overridesPlugin(root)],
       server: { middlewareMode: true, hmr: false, ws: false },
     });
     try {
       const module = await server.ssrLoadModule(resolve("web/src/components/Markdown.tsx"));
-      const Markdown = module["Markdown"] as FunctionComponent<{ source: string }>;
+      const Markdown = component(module["Markdown"]);
       expect(renderToStaticMarkup(createElement(Markdown, { source: "hi" }))).toBe(
         '<section title="outer"><section title="inner"><div class="markdown"><p>hi</p></div></section></section>',
       );
