@@ -14,6 +14,7 @@ import type {
   ProposalView,
 } from "../../../src/shared/improvements/types.js";
 import type {
+  BranchView,
   CreateNodeRequest,
   EdgeRequest,
   EdgeRow,
@@ -118,6 +119,8 @@ export const api = {
   addMessage: (id: string, body: string) => send<MessageRow>("POST", apiPaths.nodeAction(id, "messages"), { body } satisfies MessageRequest),
   addEdge: (sourceId: string, targetId: string, kind: EdgeRequest["kind"]) =>
     send<EdgeRow>("POST", apiPaths.nodeAction(sourceId, "edges"), { target_id: targetId, kind } satisfies EdgeRequest),
+  /** The branches of the sub-workflow or parallel stage the node is on. Empty otherwise. */
+  branches: (id: string) => send<BranchView[]>("GET", apiPaths.nodeAction(id, "branches")),
   runs: (id: string) => send<RunView[]>("GET", apiPaths.nodeAction(id, "runs")),
   logTail: (runId: string) => send<LogTail>("GET", apiPaths.run(runId, "tail")),
   agentLimit: () => send<AgentLimitView>("GET", apiPaths.agentLimit),
