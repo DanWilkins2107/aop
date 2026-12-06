@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -34,9 +34,12 @@ describe("the sample extension", { timeout: 60_000 }, () => {
 
     const root = tempDir();
     symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
+    const types = join("web", "src", "extendable", "types.d.ts");
+    cpSync(types, join(root, types));
     expect(buildExtensions(root, read.extensions, () => {})).toEqual([]);
 
-    const built = join(extensionsDir(root), "sample-extension", "web", "index.js");
+    // Web entries are only type-checked; this imports the staged source, as Vite would bundle it.
+    const built = join(extensionsDir(root), ".src", "sample-extension", "web", "index.tsx");
     const { default: overrides } = (await import(pathToFileURL(built).href)) as { default: Omit<OverrideLayer, "extension">[] };
     const layers = overrides.map((override) => ({ ...override, extension: "sample-extension" }));
     const Base: FunctionComponent<{ error: unknown }> = ({ error }) => createElement("b", null, String(error));
