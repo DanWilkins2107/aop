@@ -108,3 +108,8 @@ export function endAgentTurn(db: Db, nodeId: string, via: StageChangeVia, actor:
 export function endBranchTurn(db: Db, runId: string): void {
   db.prepare("UPDATE runs SET left_via = 'next', left_actor = 'agent', left_at = ? WHERE id = ?").run(now(), runId);
 }
+
+/** The node's other running runs are stopped by the system, so they get no grace period to exit. */
+export function stopOtherRuns(db: Db, nodeId: string, runId: string): void {
+  db.prepare("UPDATE runs SET left_actor = 'system' WHERE node_id = ? AND status = 'running' AND id <> ?").run(nodeId, runId);
+}
