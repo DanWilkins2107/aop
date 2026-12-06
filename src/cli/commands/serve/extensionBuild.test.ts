@@ -27,7 +27,12 @@ function put(path: string, content: string): void {
 function checkout(): string {
   const root = tempDir();
   symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
-  for (const types of [join("web", "src", "extendable", "types.d.ts"), join("src", "cli", "shared", "types.d.ts")]) {
+  const all = [
+    join("web", "src", "extendable", "types.d.ts"),
+    join("src", "cli", "shared", "types.d.ts"),
+    join("src", "server", "http", "extensionTypes.d.ts"),
+  ];
+  for (const types of all) {
     put(join(root, types), readFileSync(types, "utf8"));
   }
   return root;
@@ -50,7 +55,13 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
   it("compiles server and web entries from a copy, and records them", () => {
     const root = checkout();
     const ext = extension("hello", {
-      "server/index.ts": 'import { greet } from "./greet.js";\nexport default { greeting: greet("server") };\n',
+      "server/index.ts": [
+        'import type { Route, ServerLayers } from "@aop/server";',
+        'import { greet } from "./greet.js";',
+        'const hi: Route = { method: "GET", path: "/hi", version: 1, handler: (c) => c.text(greet("server")) };',
+        "export default [hi] satisfies ServerLayers;",
+        "",
+      ].join("\n"),
       "server/greet.ts": "export const greet = (who: string): string => `hello ${who}`;\n",
       "web/index.tsx": [
         'import { useState } from "react";',
@@ -120,6 +131,14 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     const problems = buildExtensions(root, [ext], () => {}).join("\n");
     expect(problems).toContain('Extension "odd"');
     expect(problems).toContain("CliLayers");
+  });
+
+  it("refuses a server entry that doesn't export a list of routes and overrides", () => {
+    const root = checkout();
+    const ext = extension("odd", { "server/index.ts": 'export default { path: "/odd" };\n' });
+    const problems = buildExtensions(root, [ext], () => {}).join("\n");
+    expect(problems).toContain('Extension "odd"');
+    expect(problems).toContain("ServerLayers");
   });
 
   it("refuses code outside the extension's folder", () => {
