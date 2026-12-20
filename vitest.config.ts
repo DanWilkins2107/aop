@@ -34,6 +34,7 @@ export default defineConfig({
           name: "unit",
           include: ["test/**/*.test.ts", "src/**/*.test.ts", "meta/**/*.test.ts"],
           exclude: INTEGRATION,
+          sequence: { groupOrder: 0 },
           // Generous for in-process tests, because the dev machine is Windows and often busy.
           testTimeout: 30_000,
           hookTimeout: 30_000,
@@ -44,6 +45,9 @@ export default defineConfig({
         test: {
           name: "integration",
           include: INTEGRATION,
+          // One file at a time, after the unit tests: run side by side, the processes start too slowly for their waits.
+          fileParallelism: false,
+          sequence: { groupOrder: 1 },
           // Process lookups and kills on Windows are PowerShell calls, a second or more each.
           testTimeout: 90_000,
           hookTimeout: 60_000,
