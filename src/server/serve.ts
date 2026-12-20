@@ -81,15 +81,17 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
     const changes = new ChangeFeed();
     const orchestrator = new Orchestrator(db, { config, changes, agentLimit });
     const scheduler = new Scheduler(db, { config, changes });
+    // One set for both servers: the MCP tools call their own copy of the API, which needs the same routes.
+    const appOptions = { config, changes, orchestrator, extensionRoutes };
     // Binding the port comes before touching any agent, so a second server on this port stops here.
-    const server = await startServer(db, port, { config, changes, orchestrator, extensionRoutes });
+    const server = await startServer(db, port, appOptions);
     api = server;
     const url = `http://${HOSTNAME}:${server.port}`;
     lock.setUrl(url);
     console.log(`AOP listening on ${url}`);
     // Before the agents, which reach AOP through it. Always the same port, so a sandbox can allow just that.
     const mcpPort = Number(process.env[TEST_MCP_PORT_ENV] ?? MCP_PORT);
-    const mcp = await startMcpServer(db, mcpPort, { config, changes, orchestrator }).catch((error: unknown) => {
+    const mcp = await startMcpServer(db, mcpPort, appOptions).catch((error: unknown) => {
       if ((error as { code?: string }).code === "EADDRINUSE") throw new McpPortInUse(mcpPort);
       throw error;
     });
