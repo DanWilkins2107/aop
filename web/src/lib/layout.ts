@@ -195,6 +195,37 @@ export function fittedViewport(
   return { x, y: padding.y - top * zoom, zoom };
 }
 
+/**
+ * The view once the cards move, panned so one card shown both before and after stays where it was on
+ * screen, at the same zoom. That card is the first of `prefer` still shown and on screen, else the one
+ * nearest the canvas's centre. Null when no card is shown both before and after.
+ */
+export function anchoredViewport(
+  view: { x: number; y: number; zoom: number },
+  before: Map<string, Point>,
+  after: Map<string, Point>,
+  canvas: { width: number; height: number },
+  prefer: string[] = [],
+): { x: number; y: number; zoom: number } | null {
+  const { x, y, zoom } = view;
+  const centreOf = (p: Point) => ({ x: x + (p.x + CARD_WIDTH / 2) * zoom, y: y + (p.y + CARD_HEIGHT / 2) * zoom });
+  const kept = [...before].filter(([id]) => after.has(id));
+  const onScreen = ([, p]: [string, Point]) => {
+    const c = centreOf(p);
+    return c.x >= 0 && c.x <= canvas.width && c.y >= 0 && c.y <= canvas.height;
+  };
+  const distance = ([, p]: [string, Point]) => {
+    const c = centreOf(p);
+    return Math.hypot(c.x - canvas.width / 2, c.y - canvas.height / 2);
+  };
+  const preferred = prefer.flatMap((id) => kept.filter((entry) => entry[0] === id && onScreen(entry)));
+  const anchor = preferred[0] ?? kept.sort((a, b) => distance(a) - distance(b))[0];
+  if (!anchor) return null;
+  const [id, was] = anchor;
+  const now = after.get(id) as Point;
+  return { x: x + (was.x - now.x) * zoom, y: y + (was.y - now.y) * zoom, zoom };
+}
+
 /** An SVG path through a route, rounding each corner. */
 export function smoothPath(points: Point[]): string {
   const [first, ...rest] = points;

@@ -6,6 +6,7 @@ import type { NodeView } from "../../src/shared/nodes/types.js";
 import type { TypeView } from "../../src/shared/stages/types.js";
 import { contrast, parseHex, readableText, visibleOn } from "../../web/src/lib/color.js";
 import {
+  anchoredViewport,
   CARD_HEIGHT,
   CARD_WIDTH,
   fittedViewport,
@@ -650,6 +651,33 @@ describe("graph layout", () => {
     expect(zoom).toBe(0.7);
     expect(x).toBeCloseTo(16 - 100 * 0.7);
     expect(y).toBeCloseTo(16 - 50 * 0.7);
+  });
+
+  it("pans so a card kept on screen stays where it was, at the same zoom", () => {
+    const canvas = { width: 1000, height: 600 };
+    const view = { x: 10, y: 20, zoom: 0.5 };
+    const before = new Map([["a", { x: 0, y: 0 }], ["b", { x: 800, y: 400 }], ["gone", { x: 400, y: 200 }]]);
+    const after = new Map([["a", { x: 100, y: 0 }], ["b", { x: 500, y: 300 }]]);
+    const screen = (v: { x: number; y: number; zoom: number }, p: { x: number; y: number }) => ({
+      x: v.x + p.x * v.zoom,
+      y: v.y + p.y * v.zoom,
+    });
+    // "b" is nearer the centre.
+    const nearest = anchoredViewport(view, before, after, canvas)!;
+    expect(nearest.zoom).toBe(0.5);
+    expect(screen(nearest, after.get("b")!)).toEqual(screen(view, before.get("b")!));
+    // A preferred card on screen wins.
+    const preferred = anchoredViewport(view, before, after, canvas, ["gone", "a"])!;
+    expect(screen(preferred, after.get("a")!)).toEqual(screen(view, before.get("a")!));
+  });
+
+  it("skips a preferred card that's off screen, and gives up with no card kept", () => {
+    const canvas = { width: 1000, height: 600 };
+    const view = { x: 0, y: 0, zoom: 1 };
+    const before = new Map([["far", { x: 5000, y: 0 }], ["near", { x: 400, y: 200 }]]);
+    const after = new Map([["far", { x: 4000, y: 0 }], ["near", { x: 300, y: 200 }]]);
+    expect(anchoredViewport(view, before, after, canvas, ["far"])).toEqual({ x: 100, y: 0, zoom: 1 });
+    expect(anchoredViewport(view, before, new Map([["new", { x: 0, y: 0 }]]), canvas)).toBeNull();
   });
 
   it("names a claim by its holder, or by an agent's short run ID", () => {
