@@ -663,11 +663,11 @@ describe("graph layout", () => {
       y: v.y + p.y * v.zoom,
     });
     // "b" is nearer the centre.
-    const nearest = anchoredViewport(view, before, after, canvas)!;
+    const nearest = anchoredViewport(view, { before, after }, canvas)!;
     expect(nearest.zoom).toBe(0.5);
     expect(screen(nearest, after.get("b")!)).toEqual(screen(view, before.get("b")!));
     // A preferred card on screen wins.
-    const preferred = anchoredViewport(view, before, after, canvas, ["gone", "a"])!;
+    const preferred = anchoredViewport(view, { before, after }, canvas, ["gone", "a"])!;
     expect(screen(preferred, after.get("a")!)).toEqual(screen(view, before.get("a")!));
   });
 
@@ -676,8 +676,8 @@ describe("graph layout", () => {
     const view = { x: 0, y: 0, zoom: 1 };
     const before = new Map([["far", { x: 5000, y: 0 }], ["near", { x: 400, y: 200 }]]);
     const after = new Map([["far", { x: 4000, y: 0 }], ["near", { x: 300, y: 200 }]]);
-    expect(anchoredViewport(view, before, after, canvas, ["far"])).toEqual({ x: 100, y: 0, zoom: 1 });
-    expect(anchoredViewport(view, before, new Map([["new", { x: 0, y: 0 }]]), canvas)).toBeNull();
+    expect(anchoredViewport(view, { before, after }, canvas, ["far"])).toEqual({ x: 100, y: 0, zoom: 1 });
+    expect(anchoredViewport(view, { before, after: new Map([["new", { x: 0, y: 0 }]]) }, canvas)).toBeNull();
   });
 
   it("names a claim by its holder, or by an agent's short run ID", () => {

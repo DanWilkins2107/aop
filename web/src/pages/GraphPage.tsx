@@ -1,5 +1,5 @@
-import { Controls, MarkerType, ReactFlow, useReactFlow, type Viewport } from "@xyflow/react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Controls, MarkerType, ReactFlow, type Viewport } from "@xyflow/react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { NON_BLOCKING_STAGES } from "../../../src/shared/stages/nonBlockingStages.js";
 import { ErrorNotice } from "../components/ErrorNotice.js";
@@ -23,6 +23,8 @@ import { useLiveData } from "../lib/live.js";
 import { isInvalidated } from "../lib/stageStyle.js";
 import { useStoredFlag } from "../lib/storedFlag.js";
 import { extendable } from "../extendable/extendable.js";
+import { FitOnNewCards } from "./graph/FitOnNewCards.js";
+import { useHiddenNodes } from "./graph/hiddenNodes.js";
 
 const nodeTypes = { stage: StageCard };
 const edgeTypes = { routed: RoutedEdge };
@@ -41,43 +43,6 @@ const NARROW_FIT: FitOptions = { padding: { x: 16, y: 16 }, minZoom: 0.7, maxZoo
 // What the fit button does: the whole graph, however small.
 const FIT_ALL = { padding: "16px", maxZoom: 1 } as const;
 
-function readHidden(key: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * The nodes hidden with a card's "Hide" button, remembered per project. Each takes its subtasks
- * with it. Like "Hide invalidated" it's only this browser's view: nothing about the node changes.
- */
-function useHiddenNodes(projectId: string) {
-  const key = `aop:hiddenNodes:${projectId}`;
-  const [stored, setStored] = useState(() => ({ key, ids: readHidden(key) }));
-  const ids = useMemo(() => (stored.key === key ? stored.ids : readHidden(key)), [stored, key]);
-  const save = useCallback(
-    (change: (ids: string[]) => string[]) => {
-      setStored((current) => {
-        const next = change(current.key === key ? current.ids : readHidden(key));
-        try {
-          localStorage.setItem(key, JSON.stringify(next));
-        } catch {
-          // Only a convenience: hiding still works until the page reloads.
-        }
-        return { key, ids: next };
-      });
-    },
-    [key],
-  );
-  const hide = useCallback((id: string) => save((ids) => (ids.includes(id) ? ids : [...ids, id])), [save]);
-  const show = useCallback((id: string) => save((ids) => ids.filter((other) => other !== id)), [save]);
-  const showAll = useCallback(() => save(() => []), [save]);
-  return { ids, hide, show, showAll };
-}
-
 /** The canvas's size, known before anything paints. */
 function useSize() {
   const ref = useRef<HTMLDivElement>(null);
@@ -94,41 +59,12 @@ function useSize() {
   return { ref, size };
 }
 
-const sameView = (a: Viewport, b: Viewport) =>
-  Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.zoom - b.zoom) < 1e-3;
-
-/**
- * Fits the view to the cards, but only when which cards are shown changes: the first cards, a node
- * hidden or shown, or nodes added or removed. A change the user made by hiding or showing always
- * refits. One that arrives live refits only if the user hasn't moved the view since the last fit.
- * A refetch with the same cards, a stage change or a resize never moves the view.
- */
-function FitOnNewCards({ structure, choice, viewport }: { structure: string; choice: string; viewport: Viewport }) {
-  const { setViewport, getViewport } = useReactFlow();
-  const last = useRef<{ structure: string; choice: string; fit: Viewport } | null>(null);
-  useLayoutEffect(() => {
-    const before = last.current;
-    if (structure === "") return;
-    if (before?.structure === structure) {
-      last.current = { ...before, choice };
-    } else if (before === null || before.choice !== choice || sameView(getViewport(), before.fit)) {
-      void setViewport(viewport);
-      last.current = { structure, choice, fit: viewport };
-    } else {
-      last.current = { ...before, structure, choice };
-    }
-    // Not on `viewport`: one that changed for any other reason, like a resize, mustn't move the view.
-  }, [structure, choice, setViewport, getViewport]);
-  return null;
-}
-
 export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
   const { projectId = "" } = useParams();
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   // Remembered per project.
   const [hideInvalidated, setHideInvalidated] = useStoredFlag(`aop:hideInvalidated:${projectId}`);
-  const hidden = useHiddenNodes(projectId);
   const { ref: canvasRef, size } = useSize();
   // React Flow applies its starting view just after it mounts, so it stays hidden until then.
   const [readyFor, setReadyFor] = useState<string | null>(null);
@@ -137,6 +73,7 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
   const { data, error } = useLiveData(() => loadProjectGraph(projectId), projectId, {
     affects: (notice) => touchesProject(notice, projectId),
   });
+  const hidden = useHiddenNodes(projectId, data);
 
   // The nodes hidden by hand that still exist, each with how many cards go with it.
   const { hiddenRoots, hiddenIds } = useMemo(() => {
@@ -159,7 +96,6 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
   const structure = shown ? structureKey(shown.nodes, shown.edges) : "";
   // Laid out again only when `structure`, which is everything the layout reads from `shown`, changes.
   const layout = useMemo(() => (shown ? layoutGraph(shown.nodes.map((n) => n.id), shown.edges) : null), [structure]);
-  // The user's own hiding choices: when these change, the view refits even if they'd moved it.
   const choice = `${projectId}|${hideInvalidated ? 1 : 0}|${hidden.ids.join(",")}`;
 
   const { flowNodes, flowEdges, viewport } = useMemo(() => {
@@ -284,7 +220,7 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
             proOptions={{ hideAttribution: true }}
           >
             <Controls showInteractive={false} position="bottom-left" fitViewOptions={FIT_ALL} />
-            <FitOnNewCards structure={flowNodes.length > 0 ? structure : ""} choice={choice} viewport={viewport} />
+            <FitOnNewCards key={projectId} structure={structure} choice={choice} layout={layout} keepStill={hidden.keepStill} viewport={viewport} />
           </ReactFlow>
         ) : null}
       </div>

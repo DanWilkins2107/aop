@@ -196,14 +196,13 @@ export function fittedViewport(
 }
 
 /**
- * The view once the cards move, panned so one card shown both before and after stays where it was on
+ * The view once the cards move from `before` to `after`, panned so one card shown both before and after stays where it was on
  * screen, at the same zoom. That card is the first of `prefer` still shown and on screen, else the one
  * nearest the canvas's centre. Null when no card is shown both before and after.
  */
 export function anchoredViewport(
   view: { x: number; y: number; zoom: number },
-  before: Map<string, Point>,
-  after: Map<string, Point>,
+  { before, after }: { before: Map<string, Point>; after: Map<string, Point> },
   canvas: { width: number; height: number },
   prefer: string[] = [],
 ): { x: number; y: number; zoom: number } | null {
