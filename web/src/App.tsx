@@ -2,6 +2,7 @@ import { Link, Route, Routes } from "react-router-dom";
 import { AgentLimit } from "./components/AgentLimit.js";
 import { useLiveStatus } from "./lib/live.js";
 import { AopSettingsPage } from "./pages/AopSettingsPage.js";
+import { ExtensionsPage } from "./pages/ExtensionsPage.js";
 import { GraphPage } from "./pages/GraphPage.js";
 import { ImprovementsPage } from "./pages/ImprovementsPage.js";
 import { NodePage } from "./pages/NodePage.js";
@@ -60,6 +61,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<ProjectsPage />} />
           <Route path="/improvements" element={<ImprovementsPage />} />
+          <Route path="/extensions" element={<ExtensionsPage />} />
           <Route path="/settings" element={<AopSettingsPage />} />
           <Route path="/process" element={<ProcessPage />} />
           <Route path="/roadmap" element={<RoadmapPage />} />

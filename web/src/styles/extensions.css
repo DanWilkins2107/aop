@@ -1,0 +1,28 @@
+/* ---- extensions ---- */
+
+.extension-row {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.extension-row:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.extension-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.extension-about {
+  margin: 0;
+}
+.extension-link {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.extension-row .banner {
+  margin: 8px 0 0;
+}
+.extension-row .problem-list {
+  white-space: pre-line;
+}

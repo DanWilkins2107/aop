@@ -2,6 +2,7 @@
 
 import type { ConfigFileView, ConfigView, SaveConfigFileRequest } from "../../../src/shared/config/types.js";
 import type { EventView } from "../../../src/shared/events/types.js";
+import type { ExtensionView } from "../../../src/shared/extensions/types.js";
 import type { ApiErrorBody, ApiErrorCode } from "../../../src/shared/http/types.js";
 import type {
   ApplyRequest,
@@ -89,6 +90,7 @@ export const api = {
   stages: (projectId: string) => send<StagesView>("GET", `${apiPaths.stages}?project=${encodeURIComponent(projectId)}`),
   config: () => send<ConfigView>("GET", apiPaths.config),
   process: () => send<ProcessView>("GET", apiPaths.process),
+  extensions: () => send<ExtensionView[]>("GET", apiPaths.extensions),
   configFiles: () => send<ConfigFileView[]>("GET", apiPaths.configFiles),
   /** Refused if the file no longer holds `base`, or if `content` has problems. */
   saveConfigFile: (path: string, content: string, base: string | null) =>
