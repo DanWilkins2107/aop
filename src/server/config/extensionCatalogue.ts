@@ -18,7 +18,7 @@ export const EXTENSION_CATALOGUE: readonly CatalogueEntry[] = [
   },
   {
     id: "retry-at",
-    description: "Pause every agent, then restart all work at a time you pick, such as when a rate limit resets.",
+    description: "Restart every failed agent at the times you queue, such as when a rate limit resets.",
     repo: "https://github.com/DanWilkins2107/aop-extensions",
     folder: "retry-at",
   },
