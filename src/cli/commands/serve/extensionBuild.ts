@@ -178,17 +178,17 @@ export function buildExtensions(root: string, extensions: Extension[], log: (lin
   writeFileSync(join(out, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
 
   const built: Built[] = [];
-  let problem: string | null = null;
+  let failed: { path: string; problem: string } | null = null;
   for (const extension of extensions) {
     const result = buildOne(root, extension);
     if (typeof result === "string") {
-      problem = result;
+      failed = { path: extension.path, problem: result };
       break;
     }
     log(`Built extension "${result.name}" from ${result.path}: ${result.files.join(", ")}`);
     built.push(result);
   }
-  const record = { built_at: new Date().toISOString(), extensions: built, problems: problem === null ? [] : [problem] };
+  const record = { built_at: new Date().toISOString(), extensions: built, failed, problems: failed === null ? [] : [failed.problem] };
   writeFileSync(join(out, "extension-build.json"), `${JSON.stringify(record, null, 2)}\n`);
   return record.problems;
 }

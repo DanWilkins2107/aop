@@ -50,6 +50,7 @@ function extension(name: string, files: Record<string, string>): Extension {
 
 const Record = z.object({
   extensions: z.array(z.object({ name: z.string(), entries: z.record(z.string(), z.string()), files: z.array(z.string()), commit: z.string().nullable() })),
+  failed: z.object({ path: z.string(), problem: z.string() }).nullable(),
   problems: z.array(z.string()),
 });
 const record = (root: string) => Record.parse(JSON.parse(readFileSync(join(extensionsDir(root), "extension-build.json"), "utf8")));
@@ -101,6 +102,7 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     const problems = buildExtensions(root, [ext], () => {});
     expect(problems.join("\n")).toContain(`Extension "broken" (${ext.path}) didn't compile`);
     expect(record(root).problems).toEqual(problems);
+    expect(record(root).failed).toEqual({ path: ext.path, problem: problems[0] });
     expect(existsSync(join(extensionsDir(root), "broken", "cli", "index.js"))).toBe(false);
   });
 
