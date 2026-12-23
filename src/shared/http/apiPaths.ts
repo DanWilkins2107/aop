@@ -26,6 +26,8 @@ export const apiPaths = {
   config: "/config",
   /** The files the settings and process pages edit. */
   configFiles: "/config/files",
+  /** AOP's catalogue of extensions, and the ones installed. */
+  extensions: "/extensions",
   process: "/process",
   improvementStages: "/improvement-stages",
   improvements: "/improvements",

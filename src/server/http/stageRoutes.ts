@@ -3,6 +3,7 @@
 import { apiPaths } from "../../shared/http/apiPaths.js";
 import { describeConfig } from "../config/config.js";
 import { listConfigFiles, saveConfigFile } from "../config/configFiles.js";
+import { listExtensions } from "../config/extensionList.js";
 import { describeProcess } from "../config/processView.js";
 import { graphFor, graphsOf } from "../nodes/nodes.js";
 import { getProject, listProjects } from "../projects/projects.js";
@@ -27,5 +28,6 @@ export function stageRoutes({ app, db, config }: RouteContext): void {
 
   app.get(at(apiPaths.config), (c) => c.json(describeConfig(config)));
   app.get(at(apiPaths.configFiles), (c) => c.json(listConfigFiles()));
+  app.get(at(apiPaths.extensions), (c) => c.json(listExtensions()));
   app.put(at(apiPaths.configFiles), async (c) => c.json(saveConfigFile(await readBody(c, configFileBody), listProjects(db))));
 }
