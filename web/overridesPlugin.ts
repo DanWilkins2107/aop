@@ -13,20 +13,27 @@ const BuildRecord = z.object({
 
 /**
  * The module's code: every web entry in the checkout's last extension build, in config order, each
- * override tagged with its extension. With no build there are none.
+ * override and page tagged with its extension. With no build there are none.
  */
 export function overridesModule(root: string): string {
   const out = extensionsDir(root);
   const record = join(out, "extension-build.json");
   const built = existsSync(record) ? BuildRecord.parse(JSON.parse(readFileSync(record, "utf8"))).extensions : [];
   const webs = built.flatMap(({ name, entries }) => (entries.web === undefined ? [] : [{ name, file: join(out, name, entries.web) }]));
-  const imports = webs.map(({ file }, i) => `import ext${i} from ${JSON.stringify(file.split("\\").join("/"))};`);
-  const layers = webs.map(({ name }, i) => `...ext${i}.map((o) => ({ ...o, extension: ${JSON.stringify(name)} }))`);
-  return [...imports, `export default [${layers.join(", ")}];`, ""].join("\n");
+  const imports = webs.map(({ file }, i) => `import * as ext${i} from ${JSON.stringify(file.split("\\").join("/"))};`);
+  const entries = webs.map(({ name }, i) => `[${JSON.stringify(name)}, ext${i}]`);
+  return [
+    ...imports,
+    `const entries = [${entries.join(", ")}];`,
+    "const tagged = (pick) => entries.flatMap(([extension, entry]) => pick(entry).map((one) => ({ ...one, extension })));",
+    "export default tagged((entry) => entry.default);",
+    "export const pages = tagged((entry) => entry.pages ?? []);",
+    "",
+  ].join("\n");
 }
 
 /**
- * Serves the extensions' component overrides to `web/src/extendable`, from the checkout at `root`,
+ * Serves the extensions' component overrides and pages to `web/src/extendable`, from the checkout at `root`,
  * or none with no root, so tests see AOP's own components.
  */
 export function overridesPlugin(root: string | null): Plugin {
@@ -34,7 +41,7 @@ export function overridesPlugin(root: string | null): Plugin {
     name: "aop-overrides",
     resolveId: (id) => (id === ID ? RESOLVED : undefined),
     load: (id) => {
-      if (id === RESOLVED) return root === null ? "export default [];" : overridesModule(root);
+      if (id === RESOLVED) return root === null ? "export default [];\nexport const pages = [];" : overridesModule(root);
       return null;
     },
   };

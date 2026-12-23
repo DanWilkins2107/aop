@@ -48,8 +48,7 @@ describe("OverrideBoundary", () => {
   // Server rendering has no error boundaries, so this drives the boundary's own steps.
   const boundary = () =>
     new OverrideBoundary({
-      id: "aop.test.Greeting",
-      extension: "broken",
+      warning: "broken failed:",
       fallback: () => createElement(Base, { name: "Ada" }),
       children: createElement("i", null, "override"),
     });
@@ -58,13 +57,13 @@ describe("OverrideBoundary", () => {
     expect(renderToStaticMarkup(boundary().render())).toBe("<i>override</i>");
   });
 
-  it("shows the layer below once the override throws, and says which extension broke", () => {
+  it("shows the layer below once the override throws, and logs the warning", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const failed = boundary();
     failed.state = OverrideBoundary.getDerivedStateFromError();
     failed.componentDidCatch(new Error("boom"));
     expect(renderToStaticMarkup(failed.render())).toBe("<b>Ada</b>");
-    expect(warn).toHaveBeenCalledWith("broken's override of aop.test.Greeting failed, so it's skipped:", expect.any(Error));
+    expect(warn).toHaveBeenCalledWith("broken failed:", expect.any(Error));
     warn.mockRestore();
   });
 });

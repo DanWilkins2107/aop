@@ -114,6 +114,12 @@ describe("buildExtensions", { timeout: 60_000 }, () => {
     expect(problems).toContain("ExtensionOverride");
   });
 
+  it("refuses a web entry whose pages aren't pages", () => {
+    const root = checkout();
+    const ext = extension("paged", { "web/index.tsx": 'export default [];\nexport const pages = [{ path: "/" }];\n' });
+    expect(buildExtensions(root, [ext], () => {}).join("\n")).toContain("ExtensionPage");
+  });
+
   it("compiles an mcp entry against AOP's tool types", () => {
     const root = checkout();
     const ext = extension("pr-gallery", {

@@ -17,7 +17,25 @@ export interface ExtensionOverride {
   component: ComponentType<never>;
 }
 
+/** A page an extension adds, served at `/ext/<extension><path>`. */
+export interface ExtensionPage {
+  /** A React Router path starting with `/`, such as `/items/:id`. `/` is the extension's front page. */
+  path: string;
+  component: ComponentType;
+}
+
+/** What an extension's `web/index.tsx` exports: its overrides by default, and any pages as `pages`. */
+export interface WebEntry {
+  default: readonly ExtensionOverride[];
+  pages?: readonly ExtensionPage[];
+}
+
 /** One extension's override of one extendable ID. Layers stack in config order, the last on top. */
 export interface OverrideLayer extends ExtensionOverride {
+  extension: string;
+}
+
+/** A page, and the extension that adds it. */
+export interface PageLayer extends ExtensionPage {
   extension: string;
 }

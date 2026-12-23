@@ -36,7 +36,7 @@ const WEB_OPTIONS = {
 const WEB_API = { specifier: "@aop/web", file: join("web", "src", "extendable", "types.d.ts") };
 /** The import extensions get AOP's MCP tool types from, and the file it resolves to in the checkout. */
 const MCP_API = { specifier: "@aop/mcp", file: join("src", "mcp", "shared", "types.d.ts") };
-/** Checks a web entry's default export, in its staged copy. */
+/** Checks a web entry's exports, in its staged copy. */
 const WEB_CHECK = ".web-overrides-check.ts";
 /** The CLI's types, and checks for cli and mcp entries. Those checks compile to files of no use, which are removed. */
 const CLI_API = { specifier: "@aop/cli", file: join("src", "cli", "shared", "types.d.ts") };
@@ -46,9 +46,9 @@ const MCP_CHECK = ".mcp-tools-check.ts";
 const SERVER_API = { specifier: "@aop/server", file: join("src", "server", "shared", "types.d.ts") };
 const SERVER_CHECK = ".server-routes-check.ts";
 
-/** A file that fails to compile unless `entry`'s default export satisfies `shape`, written with `Api`, the types at `api`. */
+/** A file that fails to compile unless `entry`'s exports satisfy `shape`, written with `Api`, the types at `api`. */
 const exportCheck = (api: string, shape: string, entry: string, what: string) =>
-  [`import type * as Api from "${api}";`, `import layers from "${entry}";`, "", `// ${what}`, `layers satisfies ${shape};`, ""].join("\n");
+  [`import type * as Api from "${api}";`, `import * as entry from "${entry}";`, "", `// ${what}`, `entry satisfies ${shape};`, ""].join("\n");
 
 interface Built {
   name: string;
@@ -97,20 +97,20 @@ const posix = (path: string): string => path.split("\\").join("/");
 function exportChecks(side: "node" | "web", kinds: EntryKind[]): [string, string][] {
   const checks: [string, string][] = [];
   if (side === "web") {
-    const what = "web/index.tsx must default-export a list of overrides.";
-    checks.push([WEB_CHECK, exportCheck(WEB_API.specifier, "readonly Api.ExtensionOverride[]", "./web/index.js", what)]);
+    const what = "web/index.tsx must default-export a list of overrides, and may export a list of pages, as pages.";
+    checks.push([WEB_CHECK, exportCheck(WEB_API.specifier, "Api.WebEntry", "./web/index.js", what)]);
   }
   if (kinds.includes("cli")) {
     const what = "cli/index.ts must default-export a list of commands and overrides.";
-    checks.push([CLI_CHECK, exportCheck(CLI_API.specifier, "Api.CliLayers", "./cli/index.js", what)]);
+    checks.push([CLI_CHECK, exportCheck(CLI_API.specifier, "{ default: Api.CliLayers }", "./cli/index.js", what)]);
   }
   if (kinds.includes("mcp")) {
     const what = "mcp/index.ts must default-export its tools and overrides.";
-    checks.push([MCP_CHECK, exportCheck(MCP_API.specifier, "Api.McpExtension", "./mcp/index.js", what)]);
+    checks.push([MCP_CHECK, exportCheck(MCP_API.specifier, "{ default: Api.McpExtension }", "./mcp/index.js", what)]);
   }
   if (kinds.includes("server")) {
     const what = "server/index.ts must default-export a list of routes and overrides.";
-    checks.push([SERVER_CHECK, exportCheck(SERVER_API.specifier, "Api.ServerLayers", "./server/index.js", what)]);
+    checks.push([SERVER_CHECK, exportCheck(SERVER_API.specifier, "{ default: Api.ServerLayers }", "./server/index.js", what)]);
   }
   return checks;
 }

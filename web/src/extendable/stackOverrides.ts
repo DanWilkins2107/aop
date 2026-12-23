@@ -26,8 +26,7 @@ function layered<P extends object>(id: string, layer: OverrideLayer, Original: F
   const Override = layer.component as ComponentType<P & { Original: ComponentType<P> }>;
   function Layer(props: P) {
     return createElement(OverrideBoundary, {
-      id,
-      extension: layer.extension,
+      warning: `${layer.extension}'s override of ${id} failed, so it's skipped:`,
       fallback: () => createElement(Original, props),
       children: createElement(Override, { ...props, Original }),
     });
@@ -37,14 +36,14 @@ function layered<P extends object>(id: string, layer: OverrideLayer, Original: F
 }
 
 interface BoundaryProps {
-  id: string;
-  extension: string;
-  /** The layer below, shown once the override throws. */
+  /** Logged with the error. */
+  warning: string;
+  /** Shown once the children throw: for an override, the layer below. */
   fallback: () => ReactNode;
   children: ReactNode;
 }
 
-/** Shows the layer below when an override throws, so a broken extension can't take the page down. */
+/** Shows the fallback when an extension's component throws, so a broken extension can't take AOP down. */
 export class OverrideBoundary extends Component<BoundaryProps, { failed: boolean }> {
   override state = { failed: false };
 
@@ -53,7 +52,7 @@ export class OverrideBoundary extends Component<BoundaryProps, { failed: boolean
   }
 
   override componentDidCatch(error: unknown) {
-    console.warn(`${this.props.extension}'s override of ${this.props.id} failed, so it's skipped:`, error);
+    console.warn(this.props.warning, error);
   }
 
   override render() {

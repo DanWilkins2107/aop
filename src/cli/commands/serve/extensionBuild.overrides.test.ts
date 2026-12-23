@@ -60,13 +60,14 @@ const wrapMarkdown = (label: string) =>
 
 describe("overridesPlugin", { timeout: 120_000 }, () => {
   it("serves none before any extension build", () => {
-    expect(overridesModule(tempDir())).toBe("export default [];\n");
+    expect(overridesModule(tempDir())).toContain("const entries = [];");
   });
 
   it("stacks the built extensions' overrides on AOP's components, in config order", async () => {
     const root = checkout();
     const inner = webExtension("inner", wrapMarkdown("inner"));
-    const outer = webExtension("outer", wrapMarkdown("outer"));
+    const page = 'export const pages = [{ path: "/", component: () => <p>Hello</p> }];\n';
+    const outer = webExtension("outer", wrapMarkdown("outer") + page);
     expect(buildExtensions(root, [inner, outer], () => {})).toEqual([]);
 
     const server = await createServer({
@@ -84,6 +85,9 @@ describe("overridesPlugin", { timeout: 120_000 }, () => {
       expect(renderToStaticMarkup(createElement(Markdown, { source: "hi" }))).toBe(
         '<section title="outer"><section title="inner"><div class="markdown"><p>hi</p></div></section></section>',
       );
+      expect(await server.ssrLoadModule("virtual:aop-overrides")).toMatchObject({
+        pages: [{ path: "/", extension: "outer" }],
+      });
     } finally {
       await server.close();
     }

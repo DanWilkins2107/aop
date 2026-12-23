@@ -1,5 +1,7 @@
 import { Link, Route, Routes } from "react-router-dom";
+import { pages } from "virtual:aop-overrides";
 import { AgentLimit } from "./components/AgentLimit.js";
+import { extensionPages } from "./extendable/extensionPages.js";
 import { useLiveStatus } from "./lib/live.js";
 import { AopSettingsPage } from "./pages/AopSettingsPage.js";
 import { ExtensionsPage } from "./pages/ExtensionsPage.js";
@@ -68,6 +70,9 @@ export function App() {
           <Route path="/p/:projectId" element={<GraphPage />} />
           <Route path="/p/:projectId/settings" element={<ProjectSettingsPage />} />
           <Route path="/n/:nodeId" element={<NodePage />} />
+          {extensionPages(pages).map(({ path, element }) => (
+            <Route key={path} path={path} element={element} />
+          ))}
           <Route
             path="*"
             element={
