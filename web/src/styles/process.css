@@ -20,6 +20,11 @@
 .process-type .setting-about {
   margin: 2px 0 8px;
 }
-.process-improvements {
-  margin-top: 24px;
+.process-picker {
+  max-width: 320px;
+  margin-top: 8px;
+}
+.process-files > summary {
+  padding: 4px 0;
+  cursor: pointer;
 }
