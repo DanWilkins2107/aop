@@ -140,7 +140,7 @@ export const ProjectSettingsPage = extendable("aop.page.ProjectSettings", 1, fun
                 </>
               )}{" "}
               To change which, set <code>project_stages</code> for project <code>{project.id}</code> in{" "}
-              <code>{data.configPath}</code>. <Link to="/process">See the process</Link>.
+              <code>{data.configPath}</code>. <Link to={`/process?project=${encodeURIComponent(project.id)}`}>See the process</Link>.
             </p>
           </section>
           <section className="section settings-delete">
