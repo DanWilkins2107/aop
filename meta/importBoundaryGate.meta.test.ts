@@ -31,7 +31,9 @@ const BOUNDARIES: Boundaries = {
   "src/server/improvements": {
     folders: ["src/server/nodes", "src/server/projects", "src/server/config", "src/server/db", "src/server/shared", "src/shared"],
   },
-  "src/server/schedule": { folders: ["src/server/nodes", "src/server/config", "src/server/db", "src/server/shared", "src/shared"] },
+  "src/server/schedule": {
+    folders: ["src/server/nodes", "src/server/projects", "src/server/config", "src/server/stages", "src/server/db", "src/server/os", "src/server/shared", "src/shared"],
+  },
   "src/server/nodes": { folders: ["src/server/config", "src/server/stages", "src/server/db", "src/server/shared", "src/shared"] },
   "src/server/projects": { folders: ["src/server/config", "src/server/db", "src/server/shared", "src/shared"] },
   "src/server/config": { folders: ["src/server/stages", "src/server/shared", "src/shared"] },

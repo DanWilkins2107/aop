@@ -8,6 +8,7 @@ const INTEGRATION = [
   "src/server/serve.test.ts",
   "src/server/runs/runs.test.ts",
   "src/server/runs/orchestrator.consistency.test.ts",
+  "src/server/schedule/runCommand.test.ts",
   "src/cli/cli.test.ts",
   "src/cli/main.test.ts",
   "src/cli/commands/init/runInit.test.ts",

@@ -1,5 +1,5 @@
 // `aop serve` and `npm start`: loads the config, takes the lock, opens the database, and starts the
-// API, the agents' MCP server, the orchestrator and the scheduler in that order. Also owns clean shutdown.
+// API, the agents' MCP server, the orchestrator, the scheduler and the command poller in that order. Also owns clean shutdown.
 
 import { parseArgs } from "node:util";
 import { ChangeFeed } from "./db/changes.js";
@@ -8,6 +8,7 @@ import { openDb, type Db } from "./db/db.js";
 import { ConfigError } from "./shared/errors.js";
 import { Orchestrator } from "./runs/orchestrator.js";
 import { configPath, dbPath } from "./shared/paths.js";
+import { CommandPoller } from "./schedule/commandPoller.js";
 import { Scheduler } from "./schedule/scheduler.js";
 import { extendRoutes, loadServerExtensions } from "./http/extensionRoutes.js";
 import { HOSTNAME, startServer, type RunningServer } from "./http/server.js";
@@ -81,6 +82,7 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
     const changes = new ChangeFeed();
     const orchestrator = new Orchestrator(db, { config, changes, agentLimit });
     const scheduler = new Scheduler(db, { config, changes });
+    const commandPoller = new CommandPoller(db, { config, changes });
     // One set for both servers: the MCP tools call their own copy of the API, which needs the same routes.
     const appOptions = { config, changes, orchestrator, extensionRoutes };
     // Binding the port comes before touching any agent, so a second server on this port stops here.
@@ -109,8 +111,7 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
       stopping = true;
       scheduler.stop();
       console.log("Stopping agents...");
-      void orchestrator
-        .shutdown()
+      void Promise.all([orchestrator.shutdown(), commandPoller.stop()])
         .then(() => Promise.all([mcp.close(), server.close()]))
         .catch((error: unknown) => console.error(error))
         .finally(() => {
@@ -126,6 +127,7 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
     await orchestrator.start(mcpUrl);
     // After the orchestrator, so the first children it creates are picked up straight away.
     if (!stopping) scheduler.start();
+    commandPoller.start();
   } catch (error) {
     // Such as the MCP port being taken: neither port should keep the process alive.
     await Promise.all([api?.close(), mcpServer?.close()]).catch(() => undefined);

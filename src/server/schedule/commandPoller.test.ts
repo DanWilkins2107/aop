@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { EventView } from "../../shared/events/types.js";
+import type { MessageRow } from "../../shared/nodes/types.js";
+import { harness, type Harness, STAGES_YAML } from "../../../test-shared/harness.js";
+import { ChangeFeed } from "../db/changes.js";
+import { CommandPoller } from "./commandPoller.js";
+import type { runCommand } from "./runCommand.js";
+
+const PR_REVIEW = `pr_review:   { turn: human, color: "#9775fa"`;
+const WITH_COMMAND = STAGES_YAML.replace(PR_REVIEW, `${PR_REVIEW}, commands: { merge_conflicts: { run: check } }`);
+const CONFLICT = JSON.stringify({ outcome: "changes", message: "Conflicts with main" });
+
+let h: Harness;
+let poller: CommandPoller;
+const run = vi.fn<typeof runCommand>();
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  run.mockReset().mockResolvedValue("");
+  h = harness({ "stages.yaml": WITH_COMMAND });
+  poller = new CommandPoller(h.db, { config: h.config(), changes: new ChangeFeed(), run });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const inReview = () => h.create("dev", { stage: "pr_review" });
+const messagesOn = async (id: string) => (await h.call<MessageRow[]>("GET", `/api/nodes/${id}/messages`)).body;
+
+/** Five minutes later, when every command is due again. */
+async function nextTick() {
+  vi.setSystemTime(Date.now() + 5 * 60_000);
+  await poller.tick();
+}
+
+it("moves the node by the outcome and posts the message, both as the command", async () => {
+  const node = await inReview();
+  run.mockResolvedValue(CONFLICT);
+  await poller.tick();
+
+  expect((await h.node(node.id)).stage).toBe("implement");
+  expect(await messagesOn(node.id)).toMatchObject([{ author: "system", command: "merge_conflicts", stage: "pr_review", body: "Conflicts with main" }]);
+  const events = (await h.call<EventView[]>("GET", `/api/nodes/${node.id}/events`)).body;
+  expect(events.slice(-2)).toMatchObject([
+    { kind: "message_added", actor: "system", data: { command: "merge_conflicts" } },
+    { kind: "stage_changed", actor: "system", data: { via: "next", outcome: "changes", command: "merge_conflicts" } },
+  ]);
+});
+
+it("gives the command the node, its links, its outcomes and its project", async () => {
+  const node = await inReview();
+  await h.post(node.id, "links", { kind: "pr", url: "https://example.com/pr/1" });
+  await poller.tick();
+  expect(run.mock.calls[0]![1]).toMatchObject({
+    id: node.id,
+    stage: "pr_review",
+    outcomes: ["merged", "changes"],
+    links: [{ kind: "pr", url: "https://example.com/pr/1" }],
+    project: { id: h.projectId },
+  });
+});
+
+it("runs again only once its interval has passed, or when the node comes back to the stage", async () => {
+  const node = await inReview();
+  await poller.tick();
+  await poller.tick();
+  expect(run).toHaveBeenCalledTimes(1);
+  await nextTick();
+  expect(run).toHaveBeenCalledTimes(2);
+
+  await h.post(node.id, "move", { stage: "implement" });
+  await h.post(node.id, "move", { stage: "pr_review" });
+  await poller.tick();
+  expect(run).toHaveBeenCalledTimes(3);
+});
+
+it("leaves nodes that are claimed, on other stages or under an invalidated parent", async () => {
+  const claimed = await inReview();
+  await h.post(claimed.id, "claim");
+  await h.create("dev");
+  const parent = await h.create("dev");
+  await h.create("dev", { stage: "pr_review", parent_id: parent.id });
+  await h.post(parent.id, "invalidate", { reason: "Wrong" });
+  await poller.tick();
+  expect(run).not.toHaveBeenCalled();
+});
+
+it.each(["claim", "move"])("drops the answer if a human's %s came while the command ran", async (action) => {
+  const node = await inReview();
+  run.mockImplementation(async () => {
+    await h.post(node.id, action, action === "move" ? { stage: "spec_review" } : {});
+    return CONFLICT;
+  });
+  await poller.tick();
+  expect((await h.node(node.id)).stage).toBe(action === "move" ? "spec_review" : "pr_review");
+  expect(await messagesOn(node.id)).toEqual([]);
+});
+
+it("posts a message without an outcome once, until it changes", async () => {
+  const node = await inReview();
+  run.mockResolvedValue(JSON.stringify({ message: "CI is slow" }));
+  await poller.tick();
+  await nextTick();
+  run.mockResolvedValue(JSON.stringify({ message: "CI passed" }));
+  await nextTick();
+  expect((await messagesOn(node.id)).map((message) => message.body)).toEqual(["CI is slow", "CI passed"]);
+});
+
+it.each([
+  ["prints something else", "oops", "It must print nothing, or JSON"],
+  ["gives an outcome the stage doesn't have", JSON.stringify({ outcome: "nope", message: "Hi" }), `Outcome "nope" isn't available`],
+])("stays put and tells the node on the third failure in a row when a command %s", async (_what, stdout, reason) => {
+  const node = await inReview();
+  run.mockResolvedValue(stdout);
+  await poller.tick();
+  await nextTick();
+  expect(await messagesOn(node.id)).toEqual([]);
+  await nextTick();
+  await nextTick();
+  const messages = await messagesOn(node.id);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]!.body).toContain(reason);
+  expect((await h.node(node.id)).stage).toBe("pr_review");
+});
+
+it("starts counting failures again after a success", async () => {
+  const node = await inReview();
+  for (const stdout of ["oops", "oops", "", "oops", "oops"]) {
+    run.mockResolvedValue(stdout);
+    await nextTick();
+  }
+  expect(await messagesOn(node.id)).toEqual([]);
+});
+
+it("runs at most four at once, and the rest on a later look", async () => {
+  for (let i = 0; i < 6; i++) await inReview();
+  await poller.tick();
+  expect(run).toHaveBeenCalledTimes(4);
+  await poller.tick();
+  expect(run).toHaveBeenCalledTimes(6);
+});
+
+it("stops the commands still running, and ignores them", async () => {
+  const node = await inReview();
+  run.mockImplementation(
+    (_command, _input, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("It was stopped")))),
+  );
+  poller.start();
+  await poller.stop();
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(await messagesOn(node.id)).toEqual([]);
+});
