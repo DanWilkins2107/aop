@@ -17,6 +17,7 @@ import { touchesNode, touchesProject } from "../lib/changes.js";
 import { type Refresh, useLiveData } from "../lib/live.js";
 import { originalStage } from "../lib/stageGraph.js";
 import { findType, stageBand } from "../lib/stageStyle.js";
+import { Commands } from "./node/Commands.js";
 import { Controls } from "./node/Controls.js";
 import { Description } from "./node/Description.js";
 import { Details } from "./node/Details.js";
@@ -215,6 +216,7 @@ export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
           <Links links={data.links} />
           <MovingOn node={node} stages={stages} events={events} proposals={data.improvement ? data.proposals : undefined} reload={reload} />
           <div className="panel-part header-parts">
+            <Commands node={node} />
             <Part title="Pipeline">
               {onGlobalStage ? (
                 <p className="pipeline-note muted">{humanize(node.stage)} is a global stage. Global stages live outside the pipeline.</p>
