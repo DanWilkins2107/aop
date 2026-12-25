@@ -20,7 +20,9 @@ import type { Db } from "../db/db.js";
 import { openSteerSessionNode } from "../nodes/claims.js";
 import type { Orchestrator } from "../runs/orchestrator.js";
 import { getRun } from "../runs/runs.js";
+import type { CommandPoller } from "../schedule/commandPoller.js";
 import { ApiError, ConfigError, refused } from "../shared/errors.js";
+import { commandRoutes } from "./commandRoutes.js";
 import { type ListedRoute, mountExtensionRoutes } from "./extensionRoutes.js";
 import { improvementRoutes } from "./improvementRoutes.js";
 import { nodeRoutes } from "./nodeRoutes.js";
@@ -51,6 +53,11 @@ function ownOrigins(host: string): string[] {
 
 const isApiPath = (path: string) => path === API_PREFIX || path.startsWith(`${API_PREFIX}/`);
 
+function required<T>(value: T | undefined, refusal: string): T {
+  if (value === undefined) throw refused(refusal);
+  return value;
+}
+
 /** Serves the built app. Any other path gets `index.html`, because the routes live in the browser. */
 function serveWeb(app: Hono, dir: string): void {
   const files = serveStatic({ root: dir });
@@ -67,6 +74,8 @@ export interface AppOptions {
   webDir?: string;
   /** Runs agents. Without one, the routes that need it refuse. */
   orchestrator?: Orchestrator;
+  /** Runs stages' commands. Without one, the route that shows them refuses. */
+  commandPoller?: CommandPoller;
   /** The routes extensions add, as `extendRoutes` layered them. */
   extensionRoutes?: readonly ListedRoute[];
 }
@@ -75,10 +84,7 @@ export function createApp(db: Db, options: AppOptions): Hono {
   const app = new Hono();
   const changes = options.changes ?? new ChangeFeed();
   const webDir = options.webDir ?? BUILT_WEB_DIR;
-  const orchestrator = (): Orchestrator => {
-    if (!options.orchestrator) throw refused("This server doesn't run agents");
-    return options.orchestrator;
-  };
+  const orchestrator = () => required(options.orchestrator, "This server doesn't run agents");
 
   // Keeps other websites out, including through DNS rebinding. Non-browser clients send no Origin.
   app.use("*", async (c, proceed) => {
@@ -184,10 +190,11 @@ export function createApp(db: Db, options: AppOptions): Hono {
     config: options.config,
     orchestrator,
     maybeOrchestrator: options.orchestrator,
+    commandPoller: () => required(options.commandPoller, "This server doesn't run commands"),
     touch: (c, notice) => touched.set(c.req.raw, notice),
     touchedProject,
   };
-  for (const routes of [projectRoutes, stageRoutes, improvementRoutes, nodeRoutes, runRoutes]) routes(context);
+  for (const routes of [projectRoutes, stageRoutes, improvementRoutes, nodeRoutes, runRoutes, commandRoutes]) routes(context);
   mountExtensionRoutes(app, options.extensionRoutes ?? []);
 
   if (existsSync(webDir)) serveWeb(app, webDir);

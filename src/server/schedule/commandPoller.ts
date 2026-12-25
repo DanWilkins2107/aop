@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { IMPROVEMENTS_PROJECT_ID } from "../../shared/improvements/improvementsProjectId.js";
+import type { CommandRunView, CommandView } from "../../shared/schedule/types.js";
 import type { AopConfig } from "../config/config.js";
 import { type ChangeFeed, nodesNotice } from "../db/changes.js";
 import type { Db } from "../db/db.js";
-import { getNode, graphFor, graphsOf, holdersOf, listLinks, next, postMessage, type Graphs, type NodeRow } from "../nodes/nodes.js";
+import { getNode, getNodeRow, graphFor, graphsOf, holdersOf, listLinks, next, postMessage, type Graphs, type NodeRow } from "../nodes/nodes.js";
 import { getProject } from "../projects/projects.js";
 import type { StageCommand } from "../stages/stageCommands.js";
 import { runCommand } from "./runCommand.js";
@@ -38,6 +39,15 @@ interface Poll {
   visit: number;
   startedAt: number;
   failures: number;
+  lastRun: CommandRunView | null;
+}
+
+const keyOf = (nodeId: string, command: StageCommand) => JSON.stringify([nodeId, command.name]);
+
+/** Null before its first run. */
+function nextRunAt(poll: Poll | undefined): string | null {
+  if (poll === undefined || !Number.isFinite(poll.startedAt)) return null;
+  return new Date(poll.startedAt + poll.command.everyMs).toISOString();
 }
 
 /** What a command printed. Nothing at all means there's nothing to do. */
@@ -113,6 +123,27 @@ export class CommandPoller {
     );
   }
 
+  /** The commands of the stage a node is on, and how each is getting on. */
+  views(nodeId: string): CommandView[] {
+    const node = getNodeRow(this.db, nodeId);
+    const visit = this.visitOf(nodeId);
+    return this.commandsFor(node).map((command) => {
+      const known = this.polls.get(keyOf(nodeId, command));
+      const poll = known?.visit === visit ? known : undefined;
+      const running = poll !== undefined && this.running.has(poll.key);
+      const state = node.claimed_by !== null ? "paused" : running ? "running" : "waiting";
+      return {
+        name: command.name,
+        run: command.run,
+        every_minutes: command.everyMs / 60_000,
+        timeout_seconds: command.timeoutMs / 1000,
+        state,
+        last_run: poll?.lastRun ?? null,
+        next_run_at: state === "waiting" ? nextRunAt(poll) : null,
+      };
+    });
+  }
+
   /** Every command of every node that can be polled now, with what's remembered of those already seen. */
   private currentPolls(): Poll[] {
     const nodes = this.db
@@ -142,10 +173,10 @@ export class CommandPoller {
   }
 
   private pollFor(nodeId: string, command: StageCommand, visit: number): Poll {
-    const key = JSON.stringify([nodeId, command.name]);
+    const key = keyOf(nodeId, command);
     const known = this.polls.get(key);
     if (known?.visit === visit) return known;
-    const poll: Poll = { key, nodeId, command, visit, startedAt: -Infinity, failures: 0 };
+    const poll: Poll = { key, nodeId, command, visit, startedAt: -Infinity, failures: 0, lastRun: null };
     this.polls.set(key, poll);
     return poll;
   }
@@ -159,13 +190,22 @@ export class CommandPoller {
 
   /** Runs one command and acts on its answer. Never rejects. */
   private async poll(poll: Poll): Promise<void> {
+    const startedAt = new Date().toISOString();
+    const ended = (message: string | null, error: string | null) => {
+      poll.lastRun = { started_at: startedAt, ended_at: new Date().toISOString(), message, error };
+    };
     try {
       const stdout = await this.run(poll.command, this.inputFor(poll.nodeId), this.stopping.signal);
       if (this.stopping.signal.aborted) return;
-      this.apply(poll, parseResult(stdout));
+      const result = parseResult(stdout);
+      this.apply(poll, result);
       poll.failures = 0;
+      ended(result.message ?? null, null);
     } catch (error) {
-      if (!this.stopping.signal.aborted) this.failed(poll, (error as Error).message);
+      if (this.stopping.signal.aborted) return;
+      const reason = (error as Error).message;
+      ended(null, reason);
+      this.failed(poll, reason);
     }
   }
 

@@ -43,7 +43,8 @@ export type NodeAction =
   | "events"
   | "runs"
   | "branches"
-  | "schedule";
+  | "schedule"
+  | "commands";
 
 /** The routes under a project, as `/api/projects/:id/<action>`. */
 export type ProjectAction = "nodes" | "edges";

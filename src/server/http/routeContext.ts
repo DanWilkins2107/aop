@@ -7,6 +7,7 @@ import type { AopConfig } from "../config/config.js";
 import type { ChangeNotice } from "../db/changes.js";
 import type { Db } from "../db/db.js";
 import type { Orchestrator } from "../runs/orchestrator.js";
+import type { CommandPoller } from "../schedule/commandPoller.js";
 import { badRequest } from "../shared/errors.js";
 
 export interface RouteContext {
@@ -18,6 +19,8 @@ export interface RouteContext {
   orchestrator(): Orchestrator;
   /** The orchestrator, if this server has one. */
   maybeOrchestrator: Orchestrator | undefined;
+  /** Runs stages' commands. Refuses if this server doesn't. */
+  commandPoller(): CommandPoller;
   /**
    * Records what a write touched that its events don't say, for its change notice: a project's own
    * row, or everything. The nodes it appended events to are in the notice already.

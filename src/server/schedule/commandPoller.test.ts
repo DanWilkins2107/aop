@@ -3,11 +3,13 @@ import type { EventView } from "../../shared/events/types.js";
 import type { MessageRow } from "../../shared/nodes/types.js";
 import { harness, type Harness, STAGES_YAML } from "../../../test-shared/harness.js";
 import { ChangeFeed } from "../db/changes.js";
+import type { CommandView } from "../../shared/schedule/types.js";
+import { createApp } from "../http/api.js";
 import { CommandPoller } from "./commandPoller.js";
 import type { runCommand } from "./runCommand.js";
 
 const PR_REVIEW = `pr_review:   { turn: human, color: "#9775fa"`;
-const WITH_COMMAND = STAGES_YAML.replace(PR_REVIEW, `${PR_REVIEW}, commands: { merge_conflicts: { run: check } }`);
+const WITH_COMMAND = STAGES_YAML.replace(PR_REVIEW, `${PR_REVIEW}, commands: { merge_conflicts: { run: check, timeout_seconds: 30 } }`);
 const CONFLICT = JSON.stringify({ outcome: "changes", message: "Conflicts with main" });
 
 let h: Harness;
@@ -141,6 +143,49 @@ it("runs at most four at once, and the rest on a later look", async () => {
   expect(run).toHaveBeenCalledTimes(4);
   await poller.tick();
   expect(run).toHaveBeenCalledTimes(6);
+});
+
+it("shows each command, its last run and its next, and pauses while the node is claimed", async () => {
+  const node = await inReview();
+  const app = createApp(h.db, { config: h.config(), commandPoller: poller });
+  const view = async () => {
+    const res = await app.request(`/api/nodes/${node.id}/commands`, { headers: { host: "localhost:4317" } });
+    return ((await res.json()) as CommandView[])[0]!;
+  };
+  expect(await view()).toEqual({
+    name: "merge_conflicts",
+    run: "check",
+    every_minutes: 5,
+    timeout_seconds: 30,
+    state: "waiting",
+    last_run: null,
+    next_run_at: null,
+  });
+
+  let during: string | undefined;
+  run.mockImplementation(async () => {
+    // It counts as running once the tick that started it has carried on.
+    await Promise.resolve();
+    during = (await view()).state;
+    return "oops";
+  });
+  const startedAt = Date.now();
+  await poller.tick();
+  expect(during).toBe("running");
+  const failed = await view();
+  expect(failed).toMatchObject({ state: "waiting", last_run: { message: null, error: expect.stringContaining("It must print nothing") } });
+  expect(Date.parse(failed.next_run_at!)).toBeGreaterThanOrEqual(startedAt + 5 * 60_000);
+
+  run.mockResolvedValue(JSON.stringify({ message: "CI is slow" }));
+  await nextTick();
+  expect((await view()).last_run).toMatchObject({ message: "CI is slow", error: null });
+
+  await h.post(node.id, "claim");
+  expect(await view()).toMatchObject({ state: "paused", next_run_at: null });
+});
+
+it("shows no commands on a stage without any", async () => {
+  expect(poller.views((await h.create("dev")).id)).toEqual([]);
 });
 
 it("stops the commands still running, and ignores them", async () => {

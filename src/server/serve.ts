@@ -84,7 +84,7 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
     const scheduler = new Scheduler(db, { config, changes });
     const commandPoller = new CommandPoller(db, { config, changes });
     // One set for both servers: the MCP tools call their own copy of the API, which needs the same routes.
-    const appOptions = { config, changes, orchestrator, extensionRoutes };
+    const appOptions = { config, changes, orchestrator, commandPoller, extensionRoutes };
     // Binding the port comes before touching any agent, so a second server on this port stops here.
     const server = await startServer(db, port, appOptions);
     api = server;
