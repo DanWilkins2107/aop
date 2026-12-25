@@ -11,6 +11,16 @@ const MAX_OUTPUT = 1_000_000;
 /** How much of a failing command's stderr its error quotes. */
 const STDERR_TAIL = 500;
 
+/** A command that ran, but exited with anything but 0. `exitCode` is null if a signal ended it. */
+export class CommandExitError extends Error {
+  readonly exitCode: number | null;
+
+  constructor(exitCode: number | null, stderr: string) {
+    super(`It exited with ${exitCode ?? "a signal"}${stderr === "" ? "" : `: ${stderr}`}`);
+    this.exitCode = exitCode;
+  }
+}
+
 /**
  * Its stdout. Rejects if it can't start, exits with anything but 0, or is killed: for printing too
  * much, at its timeout, or when `signal` aborts.
@@ -65,7 +75,7 @@ export function runCommand(command: StageCommand, input: unknown, signal: AbortS
       cleanUp();
       if (killing) return;
       if (code === 0) resolve(stdout);
-      else reject(new Error(`It exited with ${code ?? "a signal"}${stderr.trim() === "" ? "" : `: ${stderr.trim()}`}`));
+      else reject(new CommandExitError(code, stderr.trim()));
     });
     // A command needn't read its input, and one that has exited can't.
     child.stdin.on("error", () => undefined);

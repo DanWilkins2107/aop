@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { IMPROVEMENTS_PROJECT_ID } from "../../shared/improvements/improvementsProjectId.js";
-import type { CommandRunView, CommandView } from "../../shared/schedule/types.js";
+import type { CommandRunView, CommandsView, CommandView } from "../../shared/schedule/types.js";
 import type { AopConfig } from "../config/config.js";
 import { type ChangeFeed, nodesNotice } from "../db/changes.js";
 import type { Db } from "../db/db.js";
 import { getNode, getNodeRow, graphFor, graphsOf, holdersOf, listLinks, next, postMessage, type Graphs, type NodeRow } from "../nodes/nodes.js";
 import { getProject } from "../projects/projects.js";
 import type { StageCommand } from "../stages/stageCommands.js";
-import { runCommand } from "./runCommand.js";
+import { listCommandRuns, recordCommandRun } from "./commandRuns.js";
+import { CommandExitError, runCommand } from "./runCommand.js";
 
 /** How often to look for commands that are due. */
 const TICK_MS = 5_000;
@@ -17,6 +18,9 @@ const MAX_RUNNING = 4;
 
 /** How many failures in a row before the node is told. */
 const FAILURES_BEFORE_MESSAGE = 3;
+
+/** How much of an answer that can't be read its error quotes. */
+const QUOTED_STDOUT = 500;
 
 const text = z.string().trim().min(1).optional();
 const resultSchema = z.strictObject({ outcome: text, message: text });
@@ -34,6 +38,7 @@ interface PollerOptions {
 interface Poll {
   key: string;
   nodeId: string;
+  stage: string;
   command: StageCommand;
   /** The event that brought the node to its stage. Coming back later is another visit. */
   visit: number;
@@ -56,7 +61,7 @@ function parseResult(stdout: string): Result {
   try {
     return resultSchema.parse(JSON.parse(stdout));
   } catch {
-    throw new Error('It must print nothing, or JSON with an "outcome", a "message" or both');
+    throw new Error(`It must print nothing, or JSON with an "outcome", a "message" or both. It printed: ${stdout.trim().slice(0, QUOTED_STDOUT)}`);
   }
 }
 
@@ -66,6 +71,7 @@ function parseResult(stdout: string): Result {
  * message, which is posted on it, or both. A node a human has claimed is left alone.
  *
  * Timings and failure counts are kept in memory, so every command runs afresh when the server starts.
+ * Runs that change the node or fail are also recorded, in `commandRuns.ts`.
  */
 export class CommandPoller {
   private readonly db: Db;
@@ -123,17 +129,22 @@ export class CommandPoller {
     );
   }
 
-  /** The commands of the stage a node is on, and how each is getting on. */
-  views(nodeId: string): CommandView[] {
+  /** The commands of the stage a node is on, how each is getting on, and the runs recorded on any stage. */
+  view(nodeId: string): CommandsView {
     const node = getNodeRow(this.db, nodeId);
-    const visit = this.visitOf(nodeId);
+    return { commands: this.commandViews(node), past_runs: listCommandRuns(this.db, nodeId) };
+  }
+
+  private commandViews(node: NodeRow): CommandView[] {
+    const visit = this.visitOf(node.id);
     return this.commandsFor(node).map((command) => {
-      const known = this.polls.get(keyOf(nodeId, command));
+      const known = this.polls.get(keyOf(node.id, command));
       const poll = known?.visit === visit ? known : undefined;
       const running = poll !== undefined && this.running.has(poll.key);
       const state = node.claimed_by !== null ? "paused" : running ? "running" : "waiting";
       return {
         name: command.name,
+        description: command.description ?? null,
         run: command.run,
         every_minutes: command.everyMs / 60_000,
         timeout_seconds: command.timeoutMs / 1000,
@@ -153,7 +164,7 @@ export class CommandPoller {
       const commands = this.commandsFor(node);
       if (commands.length === 0) return [];
       const visit = this.visitOf(node.id);
-      return commands.map((command) => this.pollFor(node.id, command, visit));
+      return commands.map((command) => this.pollFor(node, command, visit));
     });
   }
 
@@ -172,11 +183,11 @@ export class CommandPoller {
     return commands;
   }
 
-  private pollFor(nodeId: string, command: StageCommand, visit: number): Poll {
-    const key = keyOf(nodeId, command);
+  private pollFor(node: NodeRow, command: StageCommand, visit: number): Poll {
+    const key = keyOf(node.id, command);
     const known = this.polls.get(key);
     if (known?.visit === visit) return known;
-    const poll: Poll = { key, nodeId, command, visit, startedAt: -Infinity, failures: 0, lastRun: null };
+    const poll: Poll = { key, nodeId: node.id, stage: node.stage, command, visit, startedAt: -Infinity, failures: 0, lastRun: null };
     this.polls.set(key, poll);
     return poll;
   }
@@ -191,21 +202,35 @@ export class CommandPoller {
   /** Runs one command and acts on its answer. Never rejects. */
   private async poll(poll: Poll): Promise<void> {
     const startedAt = new Date().toISOString();
+    let exitCode: number | null = null;
     const ended = (message: string | null, error: string | null) => {
-      poll.lastRun = { started_at: startedAt, ended_at: new Date().toISOString(), message, error };
+      poll.lastRun = { started_at: startedAt, ended_at: new Date().toISOString(), exit_code: exitCode, message, error };
+      return poll.lastRun;
     };
     try {
       const stdout = await this.run(poll.command, this.inputFor(poll.nodeId), this.stopping.signal);
       if (this.stopping.signal.aborted) return;
+      exitCode = 0;
       const result = parseResult(stdout);
-      this.apply(poll, result);
+      const changed = this.apply(poll, result);
       poll.failures = 0;
-      ended(result.message ?? null, null);
+      const run = ended(result.message ?? null, null);
+      if (changed) this.record(poll, run, result.outcome);
     } catch (error) {
       if (this.stopping.signal.aborted) return;
+      if (error instanceof CommandExitError) exitCode = error.exitCode;
       const reason = (error as Error).message;
-      ended(null, reason);
+      this.record(poll, ended(null, reason));
       this.failed(poll, reason);
+    }
+  }
+
+  /** Never throws: the node may have been deleted while the command ran. */
+  private record({ nodeId, stage, command }: Poll, run: CommandRunView, outcome: string | null = null): void {
+    try {
+      recordCommandRun(this.db, nodeId, { ...run, stage, command: command.name, outcome });
+    } catch (error) {
+      console.error(error);
     }
   }
 
@@ -220,8 +245,8 @@ export class CommandPoller {
     }
   }
 
-  /** Posts the message, then takes the outcome: both or neither. Does nothing if the node has moved or been claimed meanwhile. */
-  private apply(poll: Poll, { outcome, message }: Result): void {
+  /** Posts the message, then takes the outcome: both or neither. Does nothing if the node has moved or been claimed meanwhile. Returns whether it changed the node. */
+  private apply(poll: Poll, { outcome, message }: Result): boolean {
     const { nodeId, visit } = poll;
     const command = poll.command.name;
     const changed = this.db.transaction(() => {
@@ -233,6 +258,7 @@ export class CommandPoller {
       return isNews || outcome !== undefined;
     })();
     if (changed) this.changes.notify(nodesNotice(this.db, nodeId));
+    return changed;
   }
 
   /** What the command last said on this visit, so that one saying the same each time is heard once. */

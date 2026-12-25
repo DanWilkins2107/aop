@@ -379,9 +379,9 @@ describe("stage commands", () => {
   const withCommands = (stage: string) => `start: t\nstages: { a: ${stage} }\n${types}`;
 
   it("loads them, to run in the process file's folder", () => {
-    const home = makeHome({ "stages.yaml": withCommands("{ turn: human, commands: { check: { run: ./check.sh, timeout_seconds: 30 }, slow: { run: x, every_minutes: 60, timeout_seconds: 5 } } }") });
+    const home = makeHome({ "stages.yaml": withCommands("{ turn: human, commands: { check: { description: Looks for conflicts, run: ./check.sh, timeout_seconds: 30 }, slow: { run: x, every_minutes: 60, timeout_seconds: 5 } } }") });
     expect(loadConfig(home).graph.stages.get("a")?.commands).toEqual([
-      { name: "check", run: "./check.sh", cwd: home, everyMs: 300_000, timeoutMs: 30_000 },
+      { name: "check", description: "Looks for conflicts", run: "./check.sh", cwd: home, everyMs: 300_000, timeoutMs: 30_000 },
       { name: "slow", run: "x", cwd: home, everyMs: 3_600_000, timeoutMs: 5_000 },
     ]);
   });

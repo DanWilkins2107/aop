@@ -473,6 +473,29 @@ ALTER TABLE messages ADD COLUMN command TEXT
   CONSTRAINT messages_command_by_system CHECK (command IS NULL OR (author = 'system' AND length(command) BETWEEN 1 AND 50));
 `,
   },
+  {
+    // The stage command runs worth looking back on: those that moved their node or posted on it, and those
+    // that failed. `exit_code` is null if the command was killed or couldn't start, which `error` explains.
+    sql: `
+CREATE TABLE command_runs (
+  id         TEXT PRIMARY KEY NOT NULL,
+  node_id    TEXT NOT NULL REFERENCES nodes(id) ON DELETE RESTRICT,
+  stage      TEXT NOT NULL CHECK (length(stage) > 0),
+  command    TEXT NOT NULL CHECK (length(command) BETWEEN 1 AND 50),
+  started_at TEXT NOT NULL,
+  ended_at   TEXT NOT NULL,
+  exit_code  INTEGER,
+  outcome    TEXT CHECK (outcome IS NULL OR length(outcome) > 0),
+  message    TEXT CHECK (message IS NULL OR length(message) > 0),
+  error      TEXT CHECK (error IS NULL OR length(error) > 0),
+  CONSTRAINT command_runs_changed_or_failed CHECK (
+    CASE WHEN error IS NULL THEN exit_code IS 0 AND (outcome IS NOT NULL OR message IS NOT NULL)
+    ELSE outcome IS NULL AND message IS NULL END
+  )
+) STRICT;
+CREATE INDEX command_runs_node ON command_runs(node_id, command);
+`,
+  },
 ];
 
 export interface Migration extends Step {

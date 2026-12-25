@@ -18,6 +18,8 @@ export type ScheduleRequest = Schedule | null;
 /** One of the commands AOP runs on a timer while a node is on its stage, for the node page. */
 export interface CommandView {
   name: string;
+  /** What it's for, if the process file says. */
+  description: string | null;
   /** The shell command, as the process file has it. */
   run: string;
   every_minutes: number;
@@ -33,8 +35,28 @@ export interface CommandView {
 export interface CommandRunView {
   started_at: string;
   ended_at: string;
+  /** Null if it was killed or couldn't start. `error` says why. */
+  exit_code: number | null;
   /** What it said. Null if it said nothing. */
   message: string | null;
   /** Why it failed. Null if it didn't. */
   error: string | null;
+}
+
+/** A run that moved its node, posted on it or failed. Kept across restarts and stages. */
+export interface PastCommandRun extends CommandRunView {
+  id: string;
+  command: string;
+  /** The stage the node was on. */
+  stage: string;
+  /** The outcome it moved the node by. */
+  outcome: string | null;
+}
+
+/** What the node page shows of a node's commands. */
+export interface CommandsView {
+  /** Those of the stage it's on. */
+  commands: CommandView[];
+  /** From every stage it's been on, newest first. */
+  past_runs: PastCommandRun[];
 }

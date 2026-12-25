@@ -7,7 +7,7 @@
 # - A human stage can have `commands`, which AOP runs on a timer while a node is on it:
 #     pr_review: { turn: human, commands: { merge_conflicts: { run: node ./commands/merge_conflicts.mjs, timeout_seconds: 60 } } }
 #   `timeout_seconds` is required: a command still running then is killed. `every_minutes` is
-#   optional (5). It runs in this file's folder, with the
+#   optional (5), and so is `description`, which the node page shows. It runs in this file's folder, with the
 #   node as JSON on stdin: id, title, description, type, stage, outcomes, links and project. It prints
 #   nothing to leave the node alone, or JSON: `{"outcome": "changes", "message": "Merge conflicts"}`,
 #   where either can be left out. The outcome is one from the stage's `next`. Claimed nodes are skipped.

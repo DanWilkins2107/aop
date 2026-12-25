@@ -26,7 +26,7 @@ it("gives the command its input on stdin and returns what it prints", async () =
 
 it("rejects with stderr when the command fails", async () => {
   const command = commandOf(`console.error("gh isn't signed in"); process.exitCode = 3;`);
-  await expect(runCommand(command, {}, never())).rejects.toThrow("It exited with 3: gh isn't signed in");
+  await expect(runCommand(command, {}, never())).rejects.toMatchObject({ exitCode: 3, message: "It exited with 3: gh isn't signed in" });
 });
 
 it("kills a command at its timeout, with what it started", async () => {
