@@ -373,3 +373,28 @@ describe("prompt text", () => {
     expect(loadConfig(home).prompts.get(prompt)).toBe("Do something else.");
   });
 });
+
+describe("stage commands", () => {
+  const types = "types: { t: { start: a, stages: { a: { next: { go: done } } } } }\n";
+  const withCommands = (stage: string) => `start: t\nstages: { a: ${stage} }\n${types}`;
+
+  it("loads them with their defaults, to run in the process file's folder", () => {
+    const home = makeHome({ "stages.yaml": withCommands("{ turn: human, commands: { check: { run: ./check.sh }, slow: { run: x, every_minutes: 60, timeout_seconds: 5 } } }") });
+    expect(loadConfig(home).graph.stages.get("a")?.commands).toEqual([
+      { name: "check", run: "./check.sh", cwd: home, everyMs: 300_000, timeoutMs: 30_000 },
+      { name: "slow", run: "x", cwd: home, everyMs: 3_600_000, timeoutMs: 5_000 },
+    ]);
+  });
+
+  it("reports a bad name, a missing run and a bad interval", () => {
+    const problems = stagesProblems(withCommands('{ turn: human, commands: { "a b": { run: x }, c: {}, d: { run: x, every_minutes: 0 } } }')).join("\n");
+    expect(problems).toContain("a command's name must be");
+    expect(problems).toContain('stage "a".commands.c.run');
+    expect(problems).toContain('stage "a".commands.d.every_minutes');
+  });
+
+  it("refuses them on an agent stage", () => {
+    const yaml = withCommands("{ turn: agent, prompt: ./p.md, commands: { check: { run: x } } }");
+    expect(stagesProblems(yaml, { "p.md": "Go" })).toEqual([expect.stringContaining('stage "a": only a human stage can have commands')]);
+  });
+});

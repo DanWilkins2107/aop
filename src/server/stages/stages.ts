@@ -3,20 +3,12 @@
 
 import { dirname } from "node:path";
 import { z } from "zod";
-import type { Turn } from "../../shared/nodes/types.js";
 import type { StagesView, TypeView } from "../../shared/stages/types.js";
 import { FINISHED_STAGES } from "../../shared/stages/finishedStages.js";
 import { isBuiltIn } from "../../shared/stages/isBuiltIn.js";
 import { parseYaml, parseYamlFile } from "../shared/yamlFile.js";
-import { builtExtensionPrompts, type ExtensionPrompts, stagePrompt } from "./stagePrompt.js";
-
-
-interface StageDef {
-  turn: Turn;
-  color?: string;
-  /** Absolute path. Present on agent stages. */
-  prompt?: string;
-}
+import { parseStage, type StageDef, zodProblems } from "./stagePool.js";
+import { builtExtensionPrompts, type ExtensionPrompts } from "./stagePrompt.js";
 
 /** How a parallel group turns its branches' results into one outcome. */
 export type Gate = "all_pass";
@@ -85,15 +77,6 @@ const fileSchema = z.strictObject({
   types: z.record(z.string(), z.unknown()),
 });
 
-const stageSchema = z.strictObject({
-  turn: z.enum(["agent", "human"]),
-  prompt: z.string().min(1).optional(),
-  color: z
-    .string()
-    .regex(/^#[0-9a-fA-F]{3,8}$/, 'must be a hex colour such as "#5c7cfa"')
-    .optional(),
-});
-
 const typeSchema = z.strictObject({
   start: z.string().min(1),
   stages: z.record(z.string(), z.unknown()),
@@ -106,13 +89,6 @@ const typeStageSchema = z.strictObject({
   gate: z.enum(["all_pass"]).optional(),
   max_loops: z.number().int().positive().optional(),
 });
-
-function zodProblems(prefix: string, error: z.ZodError): string[] {
-  return error.issues.map((issue) => {
-    const path = issue.path.join(".");
-    return `${prefix}${path ? `.${path}` : ""}: ${issue.message}`;
-  });
-}
 
 /**
  * Validates a parsed `stages.yaml`. Each stage and type is checked on its own so that one
@@ -147,23 +123,9 @@ function validateStages(
     if (isBuiltIn(name)) problems.push(`${label}: "${name}" is a reserved built-in stage name`);
     if (typeNames.has(name)) problems.push(`${label}: a type has the same name`);
 
-    const stage = stageSchema.safeParse(rawStage);
-    if (!stage.success) {
-      problems.push(...zodProblems(label, stage.error));
-      continue;
-    }
-    const def: StageDef = { turn: stage.data.turn };
-    if (stage.data.color !== undefined) def.color = stage.data.color;
-    if (stage.data.turn === "agent") {
-      if (stage.data.prompt === undefined) {
-        problems.push(`${label}: agent stage has no prompt`);
-      } else {
-        const prompt = stagePrompt(label, stage.data.prompt, baseDir, extensions);
-        if (prompt.problem !== null) problems.push(prompt.problem);
-        def.prompt = prompt.path;
-      }
-    }
-    graph.stages.set(name, def);
+    const { def, problems: stageProblems } = parseStage(label, rawStage, baseDir, extensions);
+    problems.push(...stageProblems);
+    if (def !== null) graph.stages.set(name, def);
   }
 
   for (const [name, rawType] of Object.entries(file.data.types)) {
