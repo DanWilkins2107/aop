@@ -27,7 +27,7 @@ import type {
 } from "../../../src/shared/nodes/types.js";
 import type { AddProjectRequest, ProjectRow, UpdateProjectRequest } from "../../../src/shared/projects/types.js";
 import type { AgentLimitRequest, AgentLimitView, LogTail, RunView } from "../../../src/shared/runs/types.js";
-import type { CommandView, ScheduleRequest } from "../../../src/shared/schedule/types.js";
+import type { CommandsView, ScheduleRequest } from "../../../src/shared/schedule/types.js";
 import type {
   AnswerRequest,
   BlockRequest,
@@ -123,8 +123,8 @@ export const api = {
     send<EdgeRow>("POST", apiPaths.nodeAction(sourceId, "edges"), { target_id: targetId, kind } satisfies EdgeRequest),
   /** The branches of the sub-workflow or parallel stage the node is on. Empty otherwise. */
   branches: (id: string) => send<BranchView[]>("GET", apiPaths.nodeAction(id, "branches")),
-  /** The commands of the stage the node is on. Empty if it has none. */
-  commands: (id: string) => send<CommandView[]>("GET", apiPaths.nodeAction(id, "commands")),
+  /** The commands of the stage the node is on, and its past runs on any stage that changed it or failed. */
+  commands: (id: string) => send<CommandsView>("GET", apiPaths.nodeAction(id, "commands")),
   runs: (id: string) => send<RunView[]>("GET", apiPaths.nodeAction(id, "runs")),
   logTail: (runId: string) => send<LogTail>("GET", apiPaths.run(runId, "tail")),
   agentLimit: () => send<AgentLimitView>("GET", apiPaths.agentLimit),

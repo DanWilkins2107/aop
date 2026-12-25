@@ -71,6 +71,18 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+.command-text {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.commands-list + .past-runs {
+  margin-top: 12px;
+}
+.past-runs h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
 .pipeline-note {
   margin: 0 0 8px;
   font-size: 13px;
