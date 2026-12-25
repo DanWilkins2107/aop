@@ -85,6 +85,12 @@ export function stageChangeNote(event: EventView): string | null {
   return null;
 }
 
+/** Who did it: a stage command by its name, or else the actor. */
+export function eventActor(event: EventView): string {
+  const command = isNodeEvent(event) && "command" in event.data ? text(event.data.command) : "";
+  return command === "" ? event.actor : `command ${command}`;
+}
+
 /** One line of history. `titleOf` names the other end of an edge. */
 export function describeEvent(event: EventView, titleOf: (id: string) => string): string {
   if (!isNodeEvent(event)) return humanize(event.kind);

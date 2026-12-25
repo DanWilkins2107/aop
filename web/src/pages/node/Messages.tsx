@@ -88,7 +88,7 @@ function Visit({
             className={`message message-${message.author}${`#m-${message.id}` === hash ? " message-target" : ""}`}
           >
             <div className="message-meta">
-              <span className="message-author">{humanize(message.author)}</span>
+              <span className="message-author">{message.command === null ? humanize(message.author) : `Command ${message.command}`}</span>
               {message.branch !== null ? (
                 <span className="message-branch" title={`Branch ${message.branch}`}>
                   {humanize(branchName(message.branch))}

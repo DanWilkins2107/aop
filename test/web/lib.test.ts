@@ -18,7 +18,7 @@ import {
   structureKey,
 } from "../../web/src/lib/layout.js";
 import { originalStage, stageDrawing } from "../../web/src/lib/stageGraph.js";
-import { describeEvent } from "../../web/src/lib/eventText.js";
+import { describeEvent, eventActor } from "../../web/src/lib/eventText.js";
 import {
   claimLabel,
   formatDuration,
@@ -737,6 +737,12 @@ describe("history text", () => {
     expect(change("unblock")).toBe("Unblocked, back to PR review");
     expect(change("split_start")).toBe("Started splitting at PR review");
     expect(change("split_finish")).toBe("Finished splitting");
+  });
+
+  it("names the stage command that moved a node, and otherwise its actor", () => {
+    const change = { via: "next", outcome: "changes", from_stage: "pr_review", to_stage: "implement" };
+    expect(eventActor({ ...event("stage_changed", { ...change, command: "merge_conflicts" }), actor: "system" })).toBe("command merge_conflicts");
+    expect(eventActor({ ...event("stage_changed", change), actor: "agent" })).toBe("agent");
   });
 
   it("describes a human's save, and what older versions wrote into a checkout", () => {
