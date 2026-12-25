@@ -19,7 +19,7 @@ export const commandsSchema = z.record(
   z.strictObject({
     run: z.string().trim().min(1),
     every_minutes: z.number().positive().max(1440).default(5),
-    timeout_seconds: z.number().positive().max(3600).default(30),
+    timeout_seconds: z.number().positive().max(3600),
   }),
 );
 
