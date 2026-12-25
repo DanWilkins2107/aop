@@ -69,7 +69,8 @@ function unlisted<T>(_value: never, fallback: T): T {
 
 /**
  * The line a stage change gets among the messages, or null for one the messages already explain.
- * Only a human's forced move and a jump into another type get one; an outcome within a type doesn't.
+ * A stage command's move, a human's forced move and a jump into another type get one; any other
+ * outcome within a type doesn't.
  */
 export function stageChangeNote(event: EventView): string | null {
   if (!isNodeEvent(event) || event.kind !== "stage_changed") return null;
@@ -77,8 +78,10 @@ export function stageChangeNote(event: EventView): string | null {
   const fromType = text(data.from_type);
   const toType = text(data.to_type);
   const changesType = fromType !== "" && toType !== "" && fromType !== toType;
+  const into = changesType ? ` in ${humanize(toType)}` : "";
+  const command = text(data.command);
+  if (command !== "") return `Command ${command} moved this to ${humanize(text(data.to_stage))}${into}`;
   if (data.via === "move") {
-    const into = changesType ? ` in ${humanize(toType)}` : "";
     return `Moved to ${humanize(text(data.to_stage))}${into} (forced)`;
   }
   if (changesType) return `Moved from ${humanize(fromType)} into ${humanize(toType)}`;

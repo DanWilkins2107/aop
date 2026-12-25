@@ -113,6 +113,12 @@ describe("messageVisits", () => {
     ]);
   });
 
+  it("notes a command's move, even within a type", () => {
+    const l = log("pr_review");
+    l.move("implement", { command: "merge_conflicts" });
+    expect(shape(l.events, l.messages)).toEqual([["implement", ["(Command merge_conflicts moved this to Implement)"]]]);
+  });
+
   it("never loses a message whose event hasn't loaded yet", () => {
     const l = log("implement");
     l.say("seen");
