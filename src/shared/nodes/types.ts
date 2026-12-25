@@ -55,6 +55,8 @@ export interface MessageRow {
   body: string;
   /** The branch whose run posted it, such as `build/reviews/review_tests`. Null for the node's own. */
   branch: string | null;
+  /** The stage command that posted it, by name. Its author is `system`. Null for anyone else's. */
+  command: string | null;
 }
 
 /** One branch of a node's sub-workflow or parallel stage, for the node page. */

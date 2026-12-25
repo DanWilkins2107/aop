@@ -125,7 +125,7 @@ interface StageChange {
   via: StageChangeVia;
   actor: Actor;
   /** Extra fields for the event's data. */
-  detail?: Pick<EventDataByKind["stage_changed"], "outcome" | "reason" | "run_id">;
+  detail?: Pick<EventDataByKind["stage_changed"], "outcome" | "reason" | "run_id" | "command">;
   /** The agent carries on working through this change, so it keeps its claim. */
   keepsAgentClaim?: boolean;
 }
@@ -306,7 +306,7 @@ export function next(
   db: Db,
   graphs: Graphs,
   nodeId: string,
-  input: { outcome: string; actor: Actor; runId?: string | undefined },
+  input: { outcome: string; actor: Actor; runId?: string | undefined; command?: string },
 ): NodeView {
 
   db.transaction(() => {
@@ -326,13 +326,13 @@ export function next(
     if (input.actor === "agent" && turnOf(graph, node) === "human") {
       throw refused(`Stage "${node.stage}" is a human turn, so an agent can't report its outcome`);
     }
-    moveOn(db, graphs, node, { outcome: input.outcome, actor: input.actor });
+    moveOn(db, graphs, node, input);
   })();
   return viewOf(db, graphs, nodeId);
 }
 
 /** Takes one of the node's outcomes from its stage. */
-function moveOn(db: Db, graphs: Graphs, node: NodeRow, input: { outcome: string; actor: Actor }): void {
+function moveOn(db: Db, graphs: Graphs, node: NodeRow, input: { outcome: string; actor: Actor; command?: string }): void {
   const graph = graphFor(graphs, node);
   const outcomes = availableOutcomes(graphs, node);
   const target = outcomes.get(input.outcome);
@@ -354,7 +354,7 @@ function moveOn(db: Db, graphs: Graphs, node: NodeRow, input: { outcome: string;
     type: toType,
     via: "next",
     actor: input.actor,
-    detail: { outcome: input.outcome },
+    detail: { outcome: input.outcome, ...(input.command === undefined ? {} : { command: input.command }) },
   });
 }
 

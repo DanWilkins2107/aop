@@ -66,7 +66,7 @@ export function nodeContext(db: Db, config: AopConfig, nodeId: string, runId?: s
   const moves = movingOn(node, branch);
 
   const messages = listMessages(db, nodeId).map(
-    (m) => `[${m.author}, ${m.stage}${m.branch === null ? "" : `, branch ${m.branch}`}, ${m.created_at}]\n${m.body}`,
+    (m) => `[${m.command === null ? m.author : `command ${m.command}`}, ${m.stage}${m.branch === null ? "" : `, branch ${m.branch}`}, ${m.created_at}]\n${m.body}`,
   );
 
   return [

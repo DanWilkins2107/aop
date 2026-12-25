@@ -32,7 +32,7 @@ export {
 } from "./stageMachine.js";
 export { claim, releaseClaim } from "./claims.js";
 export { branchOfRun, startableBranches, type BranchRow } from "./branches.js";
-export { addLink, addMessage, listLinks, listMessages } from "./messages.js";
+export { addLink, addMessage, listLinks, listMessages, postMessage } from "./messages.js";
 export { addEdge, listEdges, listProjectEdges, removeEdge } from "./edges.js";
 
 export function listEvents(db: Db, nodeId: string): EventView[] {

@@ -24,9 +24,11 @@ export interface EventDataByKind {
     reason?: string;
     /** AOP's own `fail`: the run that ended without reporting. */
     run_id?: string;
+    /** The stage command that moved it, by name. Its actor is `system`. */
+    command?: string;
   };
-  /** `branch` when a branch's run posted it. */
-  message_added: { message_id: string; stage: string; branch?: string };
+  /** `branch` when a branch's run posted it, `command` when a stage command did. */
+  message_added: { message_id: string; stage: string; branch?: string; command?: string };
   /** `run_id` when a run takes it; `via: "stop"` when stopping a run hands it to a human. */
   claim_taken: { holder: "human" | "agent"; run_id?: string; via?: "stop" };
   /** `via` is set when AOP drops an agent's claim, rather than its holder releasing it. */

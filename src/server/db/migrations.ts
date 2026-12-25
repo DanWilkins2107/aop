@@ -466,6 +466,13 @@ CREATE UNIQUE INDEX runs_one_running_per_branch ON runs(branch_id) WHERE status 
 ALTER TABLE messages ADD COLUMN branch TEXT CONSTRAINT messages_branch_not_blank CHECK (branch IS NULL OR length(branch) BETWEEN 1 AND 2000);
 `,
   },
+  {
+    // The stage command that posted a message, by name, such as `merge_conflicts`. AOP runs it, so its author is `system`.
+    sql: `
+ALTER TABLE messages ADD COLUMN command TEXT
+  CONSTRAINT messages_command_by_system CHECK (command IS NULL OR (author = 'system' AND length(command) BETWEEN 1 AND 50));
+`,
+  },
 ];
 
 export interface Migration extends Step {

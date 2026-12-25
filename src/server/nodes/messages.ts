@@ -10,13 +10,18 @@ export function postMessage(
   db: Db,
   nodeId: string,
   stage: string,
-  { author, body, branch = null }: { author: Actor; body: string; branch?: string | null },
+  { author, body, branch = null, command = null }: { author: Actor; body: string; branch?: string | null; command?: string | null },
 ): MessageRow {
-  const message: MessageRow = { id: newId(), created_at: now(), node_id: nodeId, stage, author, body, branch };
+  const message: MessageRow = { id: newId(), created_at: now(), node_id: nodeId, stage, author, body, branch, command };
   db.prepare(
-    "INSERT INTO messages (id, created_at, node_id, stage, author, body, branch) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(message.id, message.created_at, nodeId, stage, author, body, branch);
-  appendEvent(db, nodeId, author, "message_added", { message_id: message.id, stage, ...(branch === null ? {} : { branch }) });
+    "INSERT INTO messages (id, created_at, node_id, stage, author, body, branch, command) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(message.id, message.created_at, nodeId, stage, author, body, branch, command);
+  appendEvent(db, nodeId, author, "message_added", {
+    message_id: message.id,
+    stage,
+    ...(branch === null ? {} : { branch }),
+    ...(command === null ? {} : { command }),
+  });
   return message;
 }
 
