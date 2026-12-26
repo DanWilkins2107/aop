@@ -8,12 +8,12 @@ describe("the agent limit", () => {
   it("holds back nodes past it, and starts them as the limit rises or agents finish", TIMEOUT, async () => {
     const w = await world();
     const running = () => w.db.prepare("SELECT count(*) AS n FROM runs WHERE status = 'running'").get() as { n: number };
-    expect((await w.call<AgentLimitView>("PUT", "/agents/limit", { limit: 2 })).body).toEqual({ limit: 2, running: 0 });
+    expect((await w.call<AgentLimitView>("PUT", "/agents/limit", { limit: 2 })).body).toEqual({ limit: 2, running: 0, queued: 0 });
     const nodes = await Promise.all([1, 2, 3, 4].map(() => w.create(directives("hang"))));
     await expect.poll(running, { timeout: 30_000 }).toEqual({ n: 2 });
     await settle();
     expect(running()).toEqual({ n: 2 });
-    expect((await w.call<AgentLimitView>("GET", "/agents/limit")).body).toEqual({ limit: 2, running: 2 });
+    expect((await w.call<AgentLimitView>("GET", "/agents/limit")).body).toEqual({ limit: 2, running: 2, queued: 2 });
 
     await w.call("PUT", "/agents/limit", { limit: 3 });
     await expect.poll(running, { timeout: 30_000 }).toEqual({ n: 3 });
@@ -28,7 +28,7 @@ describe("the agent limit", () => {
     const w = await world();
     const first = await w.create(directives("hang"));
     await w.runStarted(first.id);
-    expect((await w.call<AgentLimitView>("PUT", "/agents/limit", { limit: 0 })).body).toEqual({ limit: 0, running: 1 });
+    expect((await w.call<AgentLimitView>("PUT", "/agents/limit", { limit: 0 })).body).toEqual({ limit: 0, running: 1, queued: 0 });
     const second = await w.create(directives("hang"));
     await settle();
     expect(w.runs(first.id)[0]?.status).toBe("running");

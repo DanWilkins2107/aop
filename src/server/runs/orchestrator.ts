@@ -142,9 +142,9 @@ export class Orchestrator {
     this.limit = options.agentLimit ?? null;
   }
 
-  /** How many agents may run at once, and how many are running. Lowering it stops none: it only holds back new ones. */
+  /** How many agents may run at once, and how many are running and queued. Lowering it stops none: it only holds back new ones. */
   agentLimit(): AgentLimitView {
-    return { limit: this.limit, running: this.active.size };
+    return { limit: this.limit, running: this.active.size, queued: this.queue().length };
   }
 
   setAgentLimit(limit: number | null): AgentLimitView {
@@ -235,15 +235,20 @@ export class Orchestrator {
   }
 
   private startQueuedNodes(): void {
-    for (const node of startableNodes(this.db, this.graphs)) this.launchIfRoom(node);
-    for (const { node, branch } of startableBranches(this.db, this.graphs)) this.launchIfRoom(node, branch);
+    for (const { node, branch } of this.queue()) this.launchIfRoom(node, branch);
+  }
+
+  /** What an agent should start on now, in order: nodes on their own stage, then branches. */
+  private queue(): { node: NodeRow; branch?: BranchRow }[] {
+    const nodes = startableNodes(this.db, this.graphs).map((node) => ({ node }));
+    return [...nodes, ...startableBranches(this.db, this.graphs)].filter(({ node }) => !this.closingProjects.has(node.project_id));
   }
 
   /** A node past the limit stays queued, and starts on a later reconcile once an agent has finished. */
   private launchIfRoom(node: NodeRow, branch?: BranchRow): void {
     // Runs being stopped count, because their processes are still using the machine.
     if (this.limit !== null && this.active.size >= this.limit) return;
-    if (!this.closingProjects.has(node.project_id)) this.launch(node, branch);
+    this.launch(node, branch);
   }
 
   /** Starts an agent on the node's own stage, or on one of its branches. */

@@ -64,6 +64,8 @@ export interface SteerRequest {
 export interface AgentLimitView {
   limit: number | null;
   running: number;
+  /** Nodes and branches ready for an agent that doesn't have one yet. */
+  queued: number;
 }
 
 export interface AgentLimitRequest {
