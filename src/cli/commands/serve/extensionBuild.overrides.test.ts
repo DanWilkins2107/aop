@@ -68,7 +68,9 @@ describe("overridesPlugin", { timeout: 120_000 }, () => {
     const inner = webExtension("inner", wrapMarkdown("inner"));
     const page = 'export const pages = [{ path: "/", component: () => <p>Hello</p> }];\n';
     const outer = webExtension("outer", wrapMarkdown("outer") + page);
-    expect(buildExtensions(root, [inner, outer], () => {})).toEqual([]);
+    const promptsOnly: Extension = { name: "prompts-only", path: join(tempDir(), "prompts-only"), entries: ["prompts"] };
+    put(join(promptsOnly.path, "prompts", "hello.md"), "Hello\n");
+    expect(buildExtensions(root, [inner, outer, promptsOnly], () => {})).toEqual([]);
 
     const server = await createServer({
       configFile: false,
@@ -86,6 +88,7 @@ describe("overridesPlugin", { timeout: 120_000 }, () => {
         '<section title="outer"><section title="inner"><div class="markdown"><p>hi</p></div></section></section>',
       );
       expect(await server.ssrLoadModule("virtual:aop-overrides")).toMatchObject({
+        extensions: ["inner", "outer", "prompts-only"],
         pages: [{ path: "/", extension: "outer" }],
       });
     } finally {

@@ -13,7 +13,8 @@ const BuildRecord = z.object({
 
 /**
  * The module's code: every web entry in the checkout's last extension build, in config order, each
- * override and page tagged with its extension. With no build there are none.
+ * override and page tagged with its extension, and the names of all the extensions in that build. With
+ * no build there are none.
  */
 export function overridesModule(root: string): string {
   const out = extensionsDir(root);
@@ -27,13 +28,14 @@ export function overridesModule(root: string): string {
     `const entries = [${entries.join(", ")}];`,
     "const tagged = (pick) => entries.flatMap(([extension, entry]) => pick(entry).map((one) => ({ ...one, extension })));",
     "export default tagged((entry) => entry.default);",
+    `export const extensions = ${JSON.stringify(built.map(({ name }) => name))};`,
     "export const pages = tagged((entry) => entry.pages ?? []);",
     "",
   ].join("\n");
 }
 
 /**
- * Serves the extensions' component overrides and pages to `web/src/extendable`, from the checkout at `root`,
+ * Serves the extensions' names, component overrides and pages to `web/src/extendable`, from the checkout at `root`,
  * or none with no root, so tests see AOP's own components.
  */
 export function overridesPlugin(root: string | null): Plugin {
@@ -41,7 +43,7 @@ export function overridesPlugin(root: string | null): Plugin {
     name: "aop-overrides",
     resolveId: (id) => (id === ID ? RESOLVED : undefined),
     load: (id) => {
-      if (id === RESOLVED) return root === null ? "export default [];\nexport const pages = [];" : overridesModule(root);
+      if (id === RESOLVED) return root === null ? "export default [];\nexport const extensions = [];\nexport const pages = [];" : overridesModule(root);
       return null;
     },
   };

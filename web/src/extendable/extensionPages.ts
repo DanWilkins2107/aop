@@ -2,8 +2,12 @@ import { createElement, type ReactElement } from "react";
 import { OverrideBoundary } from "./stackOverrides.js";
 import type { PageLayer } from "./types.js";
 
-/** Each extension page's route path and element. A page that throws shows a notice in its place. */
-export function extensionPages(pages: readonly PageLayer[]): { path: string; element: ReactElement }[] {
+/**
+ * Each extension page's route path and element, given the names of all the extensions built in. A page
+ * that throws shows a notice in its place.
+ */
+export function extensionPages(pages: readonly PageLayer[], extensions: readonly string[]): { path: string; element: ReactElement }[] {
+  const hasExtension = (name: string) => extensions.includes(name);
   return pages.map(({ extension, path, component }) => {
     const route = `/ext/${extension}${path}`;
     const element = createElement(OverrideBoundary, {
@@ -11,7 +15,7 @@ export function extensionPages(pages: readonly PageLayer[]): { path: string; ele
       key: route,
       warning: `${extension}'s page ${route} failed:`,
       fallback: () => createElement("div", { className: "page" }, createElement("h1", null, `This page of ${extension} failed`)),
-      children: createElement(component),
+      children: createElement(component, { hasExtension }),
     });
     return { path: route, element };
   });

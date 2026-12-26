@@ -17,11 +17,17 @@ export interface ExtensionOverride {
   component: ComponentType<never>;
 }
 
+/** What AOP gives every extension's page. */
+export interface ExtensionPageProps {
+  /** Whether AOP was built with the extension of that name, whichever parts of AOP it adds to. */
+  hasExtension: (name: string) => boolean;
+}
+
 /** A page an extension adds, served at `/ext/<extension><path>`. */
 export interface ExtensionPage {
   /** A React Router path starting with `/`, such as `/items/:id`. `/` is the extension's front page. */
   path: string;
-  component: ComponentType;
+  component: ComponentType<ExtensionPageProps>;
 }
 
 /** What an extension's `web/index.tsx` exports: its overrides by default, and any pages as `pages`. */

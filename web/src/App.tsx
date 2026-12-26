@@ -1,5 +1,5 @@
 import { Link, Route, Routes } from "react-router-dom";
-import { pages } from "virtual:aop-overrides";
+import { extensions, pages } from "virtual:aop-overrides";
 import { AgentLimit } from "./components/AgentLimit.js";
 import { RestartButton } from "./components/RestartButton.js";
 import { extensionPages } from "./extendable/extensionPages.js";
@@ -72,7 +72,7 @@ export function App() {
           <Route path="/p/:projectId" element={<GraphPage />} />
           <Route path="/p/:projectId/settings" element={<ProjectSettingsPage />} />
           <Route path="/n/:nodeId" element={<NodePage />} />
-          {extensionPages(pages).map(({ path, element }) => (
+          {extensionPages(pages, extensions).map(({ path, element }) => (
             <Route key={path} path={path} element={element} />
           ))}
           <Route

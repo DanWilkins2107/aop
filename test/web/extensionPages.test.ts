@@ -3,15 +3,23 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { extensionPages } from "../../web/src/extendable/extensionPages.js";
+import type { ExtensionPageProps } from "../../web/src/extendable/types.js";
 
 function Item(): ReactNode {
   return createElement("i", null, useParams()["id"]);
 }
 
-const pages = extensionPages([
-  { extension: "gallery", path: "/", component: () => createElement("b", null, "front") },
-  { extension: "gallery", path: "/items/:id", component: Item },
-]);
+const Included = ({ hasExtension }: ExtensionPageProps) =>
+  createElement("u", null, ["frames", "missing"].filter(hasExtension).join());
+
+const pages = extensionPages(
+  [
+    { extension: "gallery", path: "/", component: () => createElement("b", null, "front") },
+    { extension: "gallery", path: "/items/:id", component: Item },
+    { extension: "gallery", path: "/included", component: Included },
+  ],
+  ["gallery", "frames"],
+);
 
 const at = (url: string) =>
   renderToStaticMarkup(
@@ -32,5 +40,9 @@ describe("extensionPages", () => {
     expect(at("/ext/gallery")).toBe("<b>front</b>");
     expect(at("/ext/gallery/items/7")).toBe("<i>7</i>");
     expect(at("/ext/other")).toBe("missing");
+  });
+
+  it("tells a page which other extensions are built in", () => {
+    expect(at("/ext/gallery/included")).toBe("<u>frames</u>");
   });
 });
