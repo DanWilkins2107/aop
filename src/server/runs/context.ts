@@ -186,11 +186,27 @@ function improvementSections(db: Db, config: AopConfig, nodeId: string): string[
   ];
 }
 
-/** Everything a launched agent gets on stdin, with its branch's stage prompt on a branch, as read when the config was loaded. */
-export function buildPrompt(db: Db, config: AopConfig, node: NodeRow, runId: string, branchStage?: string): string {
-  const stage = branchStage ?? promptStage(node);
+/** For an agent carrying on its session. Its old run ID no longer works, and the node and stage prompt may have changed. */
+const RESUMED = [
+  "AOP restarted, which stopped you partway through. Carry on from where you left off: don't start again.",
+  "- Whatever you were in the middle of may be half done, so check it first. Anything you had running in the background has stopped.",
+  "- You have a new run ID, on the `Run:` line below. Use it for every write from now on, as the old one is refused.",
+  "- Your node and your stage's instructions follow as they are now. They may have changed.",
+].join("\n");
+
+/**
+ * Everything a launched agent gets on stdin, with its branch's stage prompt on a branch, as read when
+ * the config was loaded. `resumed` is for one carrying on an earlier session.
+ */
+export function buildPrompt(
+  db: Db,
+  config: AopConfig,
+  node: NodeRow,
+  run: { id: string; branchStage: string | undefined; resumed: boolean },
+): string {
+  const stage = run.branchStage ?? promptStage(node);
   const promptFile = graphFor(graphsOf(config), node).stages.get(stage)?.prompt;
   const prompt = promptFile === undefined ? undefined : config.prompts.get(promptFile);
   if (prompt === undefined) throw new Error(`Stage "${stage}" has no prompt in its process file`);
-  return [LOAD_SKILLS, nodeContext(db, config, node.id, runId), prompt.trimEnd()].join("\n\n") + "\n";
+  return [run.resumed ? RESUMED : LOAD_SKILLS, nodeContext(db, config, node.id, run.id), prompt.trimEnd()].join("\n\n") + "\n";
 }

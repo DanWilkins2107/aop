@@ -56,6 +56,14 @@ export function headlessCommand(command: string): { command: string; tool: Agent
   return { command: `${command} ${HEADLESS_AGENT_FLAGS[tool]}`, tool, format: OUTPUT_FORMATS[tool] };
 }
 
+/** A session ID goes in a command line, and comes from the agent's output, so it must be a UUID and nothing else. */
+const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** The flag that carries on an earlier session, or null for a tool AOP can't resume. */
+export function resumeFlag(tool: AgentTool, sessionId: string): string | null {
+  return tool === "claude" && SESSION_ID.test(sessionId) ? `--resume ${sessionId}` : null;
+}
+
 export interface Usage {
   /** The context size of the latest main-conversation turn: input plus cache-read and cache-creation tokens. */
   context: number | null;
@@ -84,15 +92,17 @@ const isMainThread = (event: Json) => event["parent_tool_use_id"] === null || ev
 /**
  * Reads Claude Code's stream-json output as it arrives and keeps the run's token usage. One API
  * turn can be streamed as several `assistant` events sharing a `message.id`, each repeating the
- * usage, so output is counted once per message, and the final `result` replaces that total.
+ * usage, so output is counted once per message, and the final `result` replaces that total. Also
+ * notes the session's ID, from the `init` event that starts it.
  */
 export class StreamJsonUsage {
   private pending = "";
   private readonly outputByMessage = new Map<string, number>();
   private finalOutput: number | null = null;
   context: number | null = null;
+  sessionId: string | null = null;
 
-  /** Feeds output in. Returns true when the usage changed. */
+  /** Feeds output in. Returns true when the usage or the session changed. */
   write(chunk: string): boolean {
     this.pending += chunk;
     const lines = this.pending.split("\n");
@@ -117,6 +127,12 @@ export class StreamJsonUsage {
   private read(line: string): boolean {
     const event = parseLine(line);
     if (!event) return false;
+    if (event["type"] === "system" && event["subtype"] === "init") {
+      const id = event["session_id"];
+      if (typeof id !== "string" || !SESSION_ID.test(id)) return false;
+      this.sessionId = id;
+      return true;
+    }
     if (event["type"] === "assistant" && isMainThread(event) && isObject(event["message"])) {
       const message = event["message"];
       const usage = message["usage"];

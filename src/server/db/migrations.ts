@@ -496,6 +496,12 @@ CREATE TABLE command_runs (
 CREATE INDEX command_runs_node ON command_runs(node_id, command);
 `,
   },
+  {
+    // The agent tool's own session, so that a run a shutdown stopped can be resumed. Null when the tool's output doesn't say.
+    sql: `
+ALTER TABLE runs ADD COLUMN session_id TEXT CONSTRAINT runs_session_id_uuid CHECK (session_id IS NULL OR length(session_id) = 36);
+`,
+  },
 ];
 
 export interface Migration extends Step {

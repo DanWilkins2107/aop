@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { agentToolFor, HEADLESS_AGENT_FLAGS, readableLines, StreamJsonUsage } from "./agentOutput.js";
+import { agentToolFor, HEADLESS_AGENT_FLAGS, readableLines, resumeFlag, StreamJsonUsage } from "./agentOutput.js";
 import { aopHome } from "../shared/paths.js";
 import { decideRunEnd, LOST_RUN_REASON, type RunEndInput, type RunEnding, type StopReason } from "./runs.js";
 import type { LogTail, RunView } from "../../shared/runs/types.js";
@@ -50,6 +50,19 @@ describe("reading stream-json", () => {
 
     usage.write(`${JSON.stringify({ type: "result", subtype: "success", result: "ok", usage: { output_tokens: 50 } })}\n`);
     expect(usage.usage).toEqual({ context: 1512, output: 50 });
+  });
+
+  it("takes the session's ID from its first event, if it's a UUID", () => {
+    const init = (id: string) => `${JSON.stringify({ type: "system", subtype: "init", session_id: id })}\n`;
+    const usage = new StreamJsonUsage();
+    usage.write(init("x; rm -rf ."));
+    expect(usage.sessionId).toBeNull();
+    const id = "0b5c9a52-6a5c-4c39-9f0e-0d6f8f1f2a3b";
+    usage.write(init(id));
+    expect(usage.sessionId).toBe(id);
+    expect(resumeFlag("claude", id)).toBe(`--resume ${id}`);
+    expect(resumeFlag("claude", "x; rm -rf .")).toBeNull();
+    expect(resumeFlag("other", id)).toBeNull();
   });
 
   it("has nothing to say about output that isn't stream-json", () => {
@@ -113,6 +126,7 @@ describe("what a run's end means", () => {
     signal: null,
     launchError: null,
     timeoutMinutes: 60,
+    resumeFailed: false,
     ...extra,
   });
   const decide = (input: Partial<RunEndInput> & Pick<RunEndInput, "ending">) =>
@@ -173,6 +187,13 @@ describe("what a run's end means", () => {
       "The agent exited without reporting an outcome (signal SIGKILL).",
     );
     expect(reasonOf(exited(null, { exitCode: null, launchError: "spawn ENOENT" }))).toBe("The agent couldn't be launched: spawn ENOENT");
+  });
+
+  it("a session that couldn't be resumed puts the node back in the queue, to start without it", () => {
+    expect(decide({ ending: exited(null, { exitCode: 1, resumeFailed: true }) })).toMatchObject({
+      outcome: "failed",
+      then: { kind: "release_claim", via: "restart" },
+    });
   });
 
   it("an agent's report counts only once its node has moved on", () => {

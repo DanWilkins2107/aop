@@ -28,6 +28,7 @@
 //   @@usage <input> <cache_read> <cache_creation> <output>   the usage the next turns report
 //   @@subagent <text>              an assistant turn from a subagent, with its own, larger usage
 //   @@raw <text>                   prints a line that isn't an event, as stderr noise would be
+//   @@lose-session                 given `--resume`, exits at once, as if the session had gone
 import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -39,6 +40,11 @@ const stdin = await new Promise((done) => {
   process.stdin.on("data", (chunk) => (text += chunk));
   process.stdin.on("end", () => done(text));
 });
+
+if (process.argv.includes("--resume") && stdin.split(/\r?\n/).includes("@@lose-session")) {
+  console.error("No conversation found with that session ID");
+  process.exit(1);
+}
 
 const streamJson = process.argv.slice(2).join(" ").includes("--output-format stream-json");
 const sessionId = "00000000-0000-4000-8000-000000000001";
@@ -221,6 +227,8 @@ async function perform(directive) {
       assistantTurn([{ type: "text", text: rest }], "toolu_subagent", {
         input_tokens: 9, cache_creation_input_tokens: 0, cache_read_input_tokens: 90_000, output_tokens: 7, service_tier: "standard",
       });
+      return;
+    case "lose-session":
       return;
     case "raw":
       console.log(rest);

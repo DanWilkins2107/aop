@@ -5,6 +5,7 @@ import { overridesPlugin } from "./web/overridesPlugin.js";
 const INTEGRATION = [
   "src/server/runs/orchestrator.test.ts",
   "src/server/runs/orchestrator.recovery.test.ts",
+  "src/server/runs/orchestrator.resume.test.ts",
   "src/server/serve.test.ts",
   "src/server/runs/runs.test.ts",
   "src/server/runs/orchestrator.consistency.test.ts",

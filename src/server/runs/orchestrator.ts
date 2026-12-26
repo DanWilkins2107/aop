@@ -5,7 +5,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AgentLimitView, AgentProcessView, ReapResult } from "../../shared/runs/types.js";
 import { noCwdLookupEnv } from "../../shared/os/noCwdLookupEnv.js";
-import { headlessCommand, StreamJsonUsage, type OutputFormat } from "./agentOutput.js";
+import { type AgentCommand, agentCommand, followSession } from "./agentSession.js";
 import { type ChangeFeed, nodesNotice } from "../db/changes.js";
 import type { AopConfig } from "../config/config.js";
 import { buildPrompt } from "./context.js";
@@ -54,7 +54,7 @@ import {
   markShuttingDown,
   otherRunningRuns,
   recordProcess,
-  recordUsage,
+  recordSession,
   runningRuns,
   type ProcessRow,
   type RunEnding,
@@ -85,6 +85,8 @@ interface ActiveRun {
   processStart: string | null;
   children: Identity[];
   timeoutMinutes: number;
+  /** Whether it was started to carry on an earlier session. */
+  resumed: boolean;
   stopReason: StopReason | null;
   timeout: NodeJS.Timeout;
   grace: NodeJS.Timeout | null;
@@ -255,7 +257,8 @@ export class Orchestrator {
   private launch(node: NodeRow, branch?: BranchRow): void {
     const config = this.config;
     const id = newId();
-    const { command, format } = headlessCommand(config.agent_session_command);
+    const agent = agentCommand(this.db, config.agent_session_command, node.id, branch?.id ?? null);
+    const { command, format, resumes } = agent;
     let run: RunRow;
     try {
       run =
@@ -274,8 +277,10 @@ export class Orchestrator {
     try {
       const cwd = nodeStartPath(this.db, node, config);
       appendToLog(run.log_path, `[aop] run ${id} on node ${node.id}, ${branch === undefined ? `stage ${node.stage}` : `branch ${branch.path}`}, at ${run.created_at}\n[aop] ${command}\n[aop] in ${cwd}\n`);
+      // Until its output says so itself, so that a shutdown before then doesn't lose the session.
+      if (resumes !== null) recordSession(this.db, id, resumes);
       if (!isFolder(cwd)) throw new Error(`The start folder doesn't exist: ${cwd}`);
-      prompt = buildPrompt(this.db, config, node, id, branch?.stage);
+      prompt = buildPrompt(this.db, config, node, { id, branchStage: branch?.stage, resumed: resumes !== null });
       // The command is the user's own string, so it may need a shell. Nothing from a node goes in
       // it: the node's context, with its ID and the run's, goes in on stdin.
       child = spawn(command, {
@@ -296,7 +301,7 @@ export class Orchestrator {
       this.failBeforeLaunch(run, (error as Error).message);
       return;
     }
-    this.track(run, node.project_id, child, command, prompt, config.agent_timeout_minutes, format);
+    this.track(run, node.project_id, child, agent, prompt, config.agent_timeout_minutes);
     this.changes.notify(nodesNotice(this.db, node.id));
   }
 
@@ -318,17 +323,16 @@ export class Orchestrator {
     run: RunRow,
     projectId: string,
     child: ChildProcessWithoutNullStreams,
-    command: string,
+    agent: AgentCommand,
     prompt: string,
     timeoutMinutes: number,
-    format: OutputFormat,
   ): void {
     const log = openLog(run.log_path);
     log.on("error", logFailure);
     // The log keeps the raw output. Reading the tail turns it into lines a person can follow.
     child.stdout.pipe(log, { end: false });
     child.stderr.pipe(log, { end: false });
-    if (format === "stream-json") this.readUsage(run.id, child);
+    if (agent.format === "stream-json") followSession(this.db, run.id, child);
 
     let finished = false;
     let markExited = () => {};
@@ -340,6 +344,7 @@ export class Orchestrator {
       processStart: null,
       children: [],
       timeoutMinutes,
+      resumed: agent.resumes !== null,
       stopReason: null,
       grace: null,
       timeout: setTimeout(() => void this.stop(active, "timeout"), Math.min(timeoutMinutes * 60_000, MAX_TIMER_MS)),
@@ -376,30 +381,8 @@ export class Orchestrator {
     child.stdin.end(prompt);
 
     if (child.pid === undefined) return;
-    recordProcess(this.db, run, child.pid, command);
+    recordProcess(this.db, run, child.pid, agent.command);
     this.inBackground(this.recordIdentity(active, child.pid));
-  }
-
-  /**
-   * Records context consumed as Claude Code reports it, so a running run shows it too. It doesn't
-   * notify the change feed: the node page polls a running run, and the run's end notifies anyway.
-   */
-  private readUsage(runId: string, child: ChildProcessWithoutNullStreams): void {
-    const usage = new StreamJsonUsage();
-    const save = () => {
-      try {
-        if (this.db.open) recordUsage(this.db, runId, usage.usage);
-      } catch (error) {
-        logFailure(error);
-      }
-    };
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      if (usage.write(chunk)) save();
-    });
-    child.stdout.once("end", () => {
-      if (usage.end()) save();
-    });
   }
 
   /**
@@ -442,13 +425,16 @@ export class Orchestrator {
     this.db.transaction(() => {
       // Without a process ID nothing ran, so there's nothing left to clear up.
       if (active.pid === undefined) forgetProcess(this.db, active.id);
-      this.endRun(getRun(this.db, active.id), exitCode, {
+      const run = getRun(this.db, active.id);
+      this.endRun(run, exitCode, {
         kind: "exited",
         stopReason: active.stopReason,
         exitCode,
         signal,
         launchError,
         timeoutMinutes: active.timeoutMinutes,
+        // Only a turn reports context.
+        resumeFailed: active.resumed && run?.context_tokens === null,
       });
     })();
     this.changes.notify(nodesNotice(this.db, active.nodeId));

@@ -35,6 +35,8 @@ export interface RunRow {
   timed_out: 0 | 1;
   /** 1 once a clean shutdown has begun stopping the run. See `markShuttingDown`. */
   shutting_down: 0 | 1;
+  /** The agent tool's own session, for `resumableSession`. Null when its output doesn't say. */
+  session_id: string | null;
   /** The branch the run works, inside a sub-workflow or parallel stage. Null for the node's own run. */
   branch_id: string | null;
   /** That branch's path, such as `build/reviews/review_tests`. */
@@ -89,6 +91,8 @@ export type RunEnding =
       /** Why the process never started, if it didn't. */
       launchError: string | null;
       timeoutMinutes: number;
+      /** It was to carry on an earlier session, and exited before its first turn. */
+      resumeFailed: boolean;
     }
   /** A `running` row found with no process this server is tracking: the last server went down. */
   | { kind: "lost" };
@@ -152,14 +156,18 @@ export function decideRunEnd({ run, ending, reported, nodeExists }: RunEndInput)
         { kind: "mark_failed", reason: `The agent ran past agent_timeout_minutes (${ending.timeoutMinutes}).` },
         true,
       );
-    case null: {
-      const reason =
-        ending.launchError !== null
-          ? `The agent couldn't be launched: ${ending.launchError}`
-          : `The agent exited without reporting an outcome (${ending.exitCode === null ? `signal ${ending.signal}` : `exit code ${ending.exitCode}`}).`;
-      return decision("failed", { kind: "mark_failed", reason });
-    }
+    case null:
+      return decision("failed", afterUnreportedExit(ending));
   }
+}
+
+/** An agent that ended by itself, or never started, without reporting an outcome. */
+function afterUnreportedExit(ending: Extract<RunEnding, { kind: "exited" }>): RunEndAction {
+  // The session may be gone. The node starts again without it, as only a run a shutdown stopped is resumed.
+  if (ending.resumeFailed) return { kind: "release_claim", via: "restart" };
+  if (ending.launchError !== null) return { kind: "mark_failed", reason: `The agent couldn't be launched: ${ending.launchError}` };
+  const how = ending.exitCode === null ? `signal ${ending.signal}` : `exit code ${ending.exitCode}`;
+  return { kind: "mark_failed", reason: `The agent exited without reporting an outcome (${how}).` };
 }
 
 /**
@@ -260,6 +268,26 @@ export function forgetProcess(db: Db, id: string): void {
 /** Keeps a run's token usage up to date as its output arrives. */
 export function recordUsage(db: Db, runId: string, usage: Usage): void {
   db.prepare("UPDATE runs SET context_tokens = ?, output_tokens = ? WHERE id = ?").run(usage.context, usage.output, runId);
+}
+
+export function recordSession(db: Db, runId: string, sessionId: string): void {
+  db.prepare("UPDATE runs SET session_id = ? WHERE id = ?").run(sessionId, runId);
+}
+
+/**
+ * The session a new run on this node, or branch, should carry on: its last run's, if a shutdown stopped
+ * that and the node hasn't changed stage since. Call it before opening the new run.
+ */
+export function resumableSession(db: Db, nodeId: string, branchId: string | null): string | null {
+  const last = db.prepare("SELECT * FROM runs WHERE node_id = ? AND branch_id IS ? ORDER BY rowid DESC LIMIT 1").get(nodeId, branchId) as RunRow | undefined;
+  if (last?.end_reason !== "shutdown" || last.session_id === null) return null;
+  const moved = db
+    .prepare(
+      `SELECT 1 FROM events WHERE node_id = @node AND kind = 'stage_changed' AND rowid >
+        (SELECT max(rowid) FROM events WHERE node_id = @node AND kind = 'run_ended' AND json_extract(data, '$.run_id') = @run)`,
+    )
+    .get({ node: nodeId, run: last.id });
+  return moved === undefined ? last.session_id : null;
 }
 
 /** How a run ended, in the words the node page uses. */
