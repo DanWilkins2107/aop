@@ -11,7 +11,7 @@ export const AgentLimit = extendable("aop.common.AgentLimit", 1, function AgentL
   const { data, reload } = useLiveData(() => api.agentLimit(), "agent-limit");
   const { busy, error, run } = useAction(reload);
   if (!data) return null;
-  const { limit, running } = data;
+  const { limit, running, queued } = data;
   const set = (next: number | null) => void run(() => api.setAgentLimit(next));
   // From no limit, the first step down caps it at what's running now.
   const lower = limit === null ? Math.max(running, 1) : limit - 1;
@@ -19,6 +19,7 @@ export const AgentLimit = extendable("aop.common.AgentLimit", 1, function AgentL
     <span className="agent-limit" title={error ?? "The most agents that run at once. Lowering it stops none."}>
       <span className="agent-limit-label">
         Agents {running}/{limit ?? "∞"}
+        {queued > 0 ? ` (${queued} queued)` : null}
       </span>
       <button type="button" aria-label="Allow one agent fewer" disabled={busy || limit === 0} onClick={() => set(lower)}>
         &minus;
