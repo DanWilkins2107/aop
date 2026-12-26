@@ -71,6 +71,21 @@
   opacity: 0.4;
   cursor: default;
 }
+.restart-button {
+  padding: 1px 9px;
+  margin-right: 6px;
+  line-height: 18px;
+  font-size: 13px;
+  color: #1f2226;
+  background: #ffc107;
+  border: 1px solid #ffc107;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.restart-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 .agent-limit-error {
   color: #ff8787;
   font-weight: 700;

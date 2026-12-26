@@ -1,6 +1,7 @@
 import { Link, Route, Routes } from "react-router-dom";
 import { pages } from "virtual:aop-overrides";
 import { AgentLimit } from "./components/AgentLimit.js";
+import { RestartButton } from "./components/RestartButton.js";
 import { extensionPages } from "./extendable/extensionPages.js";
 import { useLiveStatus } from "./lib/live.js";
 import { AopSettingsPage } from "./pages/AopSettingsPage.js";
@@ -47,6 +48,7 @@ export function App() {
           AOP
         </Link>
         <span className="topbar-spacer" />
+        <RestartButton />
         <AgentLimit />
         <Link to="/process" className="quiet-link">
           Process

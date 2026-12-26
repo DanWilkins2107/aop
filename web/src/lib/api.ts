@@ -1,6 +1,6 @@
 // The browser's client for the HTTP API: one function per route the UI uses.
 
-import type { ConfigFileView, ConfigView, SaveConfigFileRequest } from "../../../src/shared/config/types.js";
+import type { ConfigFileView, ConfigView, RestartView, SaveConfigFileRequest } from "../../../src/shared/config/types.js";
 import type { EventView } from "../../../src/shared/events/types.js";
 import type { ExtensionView } from "../../../src/shared/extensions/types.js";
 import type { ApiErrorBody, ApiErrorCode } from "../../../src/shared/http/types.js";
@@ -95,6 +95,9 @@ export const api = {
   /** Refused if the file no longer holds `base`, or if `content` has problems. */
   saveConfigFile: (path: string, content: string, base: string | null) =>
     send<ConfigFileView>("PUT", apiPaths.configFiles, { path, content, base } satisfies SaveConfigFileRequest),
+  restartState: () => send<RestartView>("GET", apiPaths.restart),
+  /** Refused, with the problems, if the config as it is now wouldn't load. */
+  restart: () => send<RestartView>("POST", apiPaths.restart),
   createNode: (projectId: string, body: CreateNodeRequest) =>
     send<NodeView>("POST", apiPaths.projectAction(projectId, "nodes"), body),
 
