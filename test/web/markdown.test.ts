@@ -88,6 +88,41 @@ describe("markdown", () => {
     ]);
   });
 
+  it("reads a table's alignment, inline marks and escaped pipes", () => {
+    const source = "| A | B | C | D |\n|---|:--|:-:|--:|\n| **x** | `a \\| b` | c \\| d | |";
+    expect(parseMarkdown(source)).toEqual([
+      {
+        kind: "table",
+        align: [null, "left", "center", "right"],
+        head: [[text("A")], [text("B")], [text("C")], [text("D")]],
+        rows: [[[{ kind: "strong", children: [text("x")] }], [{ kind: "code", text: "a | b" }], [text("c | d")], []]],
+      },
+    ]);
+  });
+
+  it("reads a table without outer pipes between other blocks, fitting each row to the header", () => {
+    expect(parseMarkdown("intro\na | b\n- | -\n1\n1 | 2 | 3\n# End")).toEqual([
+      { kind: "paragraph", children: [text("intro")] },
+      {
+        kind: "table",
+        align: [null, null],
+        head: [[text("a")], [text("b")]],
+        rows: [
+          [[text("1")], []],
+          [[text("1")], [text("2")]],
+        ],
+      },
+      { kind: "heading", level: 1, children: [text("End")] },
+    ]);
+  });
+
+  it("keeps pipes as text without a delimiter row that matches the header", () => {
+    expect(parseMarkdown("a | b\nc | d\n\na | b\n|---|")).toEqual([
+      { kind: "paragraph", children: [text("a | b c | d")] },
+      { kind: "paragraph", children: [text("a | b |---|")] },
+    ]);
+  });
+
   it("keeps snake_case words whole", () => {
     expect(parseMarkdown("use return_stage here")).toEqual([{ kind: "paragraph", children: [text("use return_stage here")] }]);
   });

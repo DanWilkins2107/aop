@@ -1,6 +1,6 @@
 /**
  * A small markdown reader for hand-written pages such as the roadmap. It covers headings, paragraphs,
- * lists, fenced code, rules and simple inline marks. It never produces HTML: the result is a tree that
+ * lists, tables, fenced code, rules and simple inline marks. It never produces HTML: the result is a tree that
  * React renders as text, so any HTML in the source shows as literal characters. HTML comments are
  * dropped, as markdown renderers usually do.
  */
@@ -24,10 +24,22 @@ export interface ListBlock {
   items: ListItem[];
 }
 
+/** A column's alignment, or null when its delimiter cell has no colon. */
+type Align = "left" | "center" | "right" | null;
+
+/** Every row has as many cells as `align`. */
+interface TableBlock {
+  kind: "table";
+  align: Align[];
+  head: Inline[][];
+  rows: Inline[][][];
+}
+
 export type Block =
   | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; children: Inline[] }
   | { kind: "paragraph"; children: Inline[] }
   | ListBlock
+  | TableBlock
   | { kind: "code"; text: string }
   | { kind: "rule" };
 
@@ -37,6 +49,10 @@ const CLOSING_HASHES = /(^|\s+)#+\s*$/;
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const FENCE = /^\s*(```|~~~)/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+const DELIMITER_CELL = /^:?-+:?$/;
+const UNESCAPED_PIPE = /(?<!\\)\|/;
+
+const startsBlock = (line: string) => [HEADING, FENCE, RULE, LIST_ITEM].some((pattern) => pattern.test(line));
 
 export function parseMarkdown(source: string): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").split("\n");
@@ -75,17 +91,65 @@ export function parseMarkdown(source: string): Block[] {
       i = list.next;
       continue;
     }
-    const text: string[] = [];
-    while (i < lines.length) {
-      const current = lines[i] ?? "";
-      if (current.trim() === "" || HEADING.test(current) || FENCE.test(current) || RULE.test(current)) break;
-      if (LIST_ITEM.test(current)) break;
-      text.push(current.trim());
-      i++;
-    }
-    blocks.push({ kind: "paragraph", children: parseInline(text.join(" ")) });
+    const { block, next } = readTable(lines, i) ?? readParagraph(lines, i);
+    blocks.push(block);
+    i = next;
   }
   return blocks;
+}
+
+/** Reads the paragraph at `start`, which ends at a blank line or where another block starts. */
+function readParagraph(lines: string[], start: number): { block: Block; next: number } {
+  const text = [(lines[start] ?? "").trim()];
+  let i = start + 1;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    if (line.trim() === "" || startsBlock(line) || tableAlign(lines, i)) break;
+    text.push(line.trim());
+    i++;
+  }
+  return { block: { kind: "paragraph", children: parseInline(text.join(" ")) }, next: i };
+}
+
+/** A row's cells. Outer pipes are optional, and `\|` is a literal pipe, even inside code. */
+function splitRow(line: string): string[] {
+  const cells = line.trim().split(UNESCAPED_PIPE);
+  if (cells.length > 1 && cells[0] === "") cells.shift();
+  if (cells.length > 1 && cells[cells.length - 1] === "") cells.pop();
+  return cells.map((cell) => cell.trim().replaceAll("\\|", "|"));
+}
+
+function alignOf(cell: string): Align {
+  if (cell.endsWith(":")) return cell.startsWith(":") ? "center" : "right";
+  return cell.startsWith(":") ? "left" : null;
+}
+
+/** The column alignments if a table's header row is at `start`, with a matching delimiter row under it. */
+function tableAlign(lines: string[], start: number): Align[] | null {
+  const delimiter = lines[start + 1] ?? "";
+  if (!delimiter.includes("|")) return null;
+  const cells = splitRow(delimiter);
+  if (!cells.every((cell) => DELIMITER_CELL.test(cell))) return null;
+  return splitRow(lines[start] ?? "").length === cells.length ? cells.map(alignOf) : null;
+}
+
+/** Reads the table at `start`, if there is one. Short rows gain empty cells and long ones lose the extra. */
+function readTable(lines: string[], start: number): { block: TableBlock; next: number } | null {
+  const align = tableAlign(lines, start);
+  if (!align) return null;
+  const readRow = (line: string) => {
+    const cells = splitRow(line);
+    return align.map((_, column) => parseInline(cells[column] ?? ""));
+  };
+  const rows: Inline[][][] = [];
+  let i = start + 2;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    if (line.trim() === "" || startsBlock(line)) break;
+    rows.push(readRow(line));
+    i++;
+  }
+  return { block: { kind: "table", align, head: readRow(lines[start] ?? ""), rows }, next: i };
 }
 
 const indentOf = (space: string) => space.replace(/\t/g, "    ").length;

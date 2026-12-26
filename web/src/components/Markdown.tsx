@@ -40,6 +40,35 @@ function renderBlock(block: Block, index: number): ReactNode {
       ));
       return block.ordered ? <ol key={index}>{items}</ol> : <ul key={index}>{items}</ul>;
     }
+    case "table": {
+      const align = (column: number) => ({ textAlign: block.align[column] ?? undefined });
+      return (
+        <div key={index} className="markdown-table">
+          <table>
+            <thead>
+              <tr>
+                {block.head.map((cell, column) => (
+                  <th key={column} style={align(column)}>
+                    {renderInline(cell)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, rowIndex) => (
+                <tr key={rowIndex}>
+                  {row.map((cell, column) => (
+                    <td key={column} style={align(column)}>
+                      {renderInline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
     case "code":
       return (
         <pre key={index}>
