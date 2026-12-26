@@ -27,6 +27,22 @@
   padding: 10px 12px;
   border: 1px solid var(--border);
 }
+.markdown-table {
+  overflow-x: auto;
+  margin: 12px 0;
+}
+.markdown-table table {
+  border-collapse: collapse;
+}
+/* Whole words keep their width, so a wide table scrolls instead of squashing its columns. */
+.markdown-table th,
+.markdown-table td {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: baseline;
+  overflow-wrap: break-word;
+}
 .markdown hr {
   border: 0;
   border-top: 1px solid var(--border);
