@@ -108,7 +108,7 @@ describe("starting the server", () => {
     const { output, exited } = run("src/server/main.ts", ["--agents=2"], { ...env, AOP_HOME: makeHome() });
     const url = await urlFrom(output, exited);
     expect(await (await fetch(`${url}/api/projects`)).json()).toEqual([]);
-    expect(await (await fetch(`${url}/api/agents/limit`)).json()).toEqual({ limit: 2, running: 0 });
+    expect(await (await fetch(`${url}/api/agents/limit`)).json()).toEqual({ limit: 2, running: 0, queued: 0 });
     expect(((await (await fetch(`${url}/api/stages`)).json()) as StagesView).start).toBe("triage");
   });
 });
