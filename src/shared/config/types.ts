@@ -43,6 +43,15 @@ export interface ConfigFileView {
   content: string | null;
 }
 
+/** Whether AOP should restart, and can. */
+export interface RestartView {
+  /** Whether something is there to start AOP again. */
+  can_restart: boolean;
+  restarting: boolean;
+  /** Paths of the config, process and prompt files that no longer hold what AOP loaded when it started. */
+  changed: string[];
+}
+
 export interface SaveConfigFileRequest {
   path: string;
   content: string;

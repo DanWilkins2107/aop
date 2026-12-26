@@ -7,6 +7,7 @@ import { loadConfig } from "./config/config.js";
 import { openDb, type Db } from "./db/db.js";
 import { ConfigError } from "./shared/errors.js";
 import { Orchestrator } from "./runs/orchestrator.js";
+import { type Relauncher, Restarter } from "./runs/restarter.js";
 import { configPath, dbPath } from "./shared/paths.js";
 import { CommandPoller } from "./schedule/commandPoller.js";
 import { Scheduler } from "./schedule/scheduler.js";
@@ -57,8 +58,39 @@ function readOptions(argv: string[], usage: string): ServeOptions | null {
   return { port, agentLimit };
 }
 
-/** Runs the server and its agents in the foreground until it's told to stop. */
-export async function runServer(argv: string[], usage: string): Promise<void> {
+/** What a clean shutdown stops, in the order it does. */
+interface Running {
+  scheduler: Scheduler;
+  orchestrator: Orchestrator;
+  commandPoller: CommandPoller;
+  servers: RunningServer[];
+  db: Db;
+  lock: ServerLock;
+}
+
+/** Makes the clean shutdown, which happens once however often it's called, then exits. */
+function shutdownOf({ scheduler, orchestrator, commandPoller, servers, db, lock }: Running): { stop: () => void; stopping: () => boolean } {
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    scheduler.stop();
+    console.log("Stopping agents...");
+    void Promise.all([orchestrator.shutdown(), commandPoller.stop()])
+      .then(() => Promise.all(servers.map((server) => server.close())))
+      .catch((error: unknown) => console.error(error))
+      .finally(() => {
+        db.close();
+        lock.release();
+        // Anything left, such as a stuck pipe to a dead agent, shouldn't hold the terminal.
+        process.exit(0);
+      });
+  };
+  return { stop, stopping: () => stopping };
+}
+
+/** Runs the server and its agents in the foreground until it's told to stop. With a `relauncher`, the UI can restart it. */
+export async function runServer(argv: string[], usage: string, relauncher?: Relauncher): Promise<void> {
   const options = readOptions(argv, usage);
   if (options === null) {
     process.exitCode = 2;
@@ -83,8 +115,9 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
     const orchestrator = new Orchestrator(db, { config, changes, agentLimit });
     const scheduler = new Scheduler(db, { config, changes });
     const commandPoller = new CommandPoller(db, { config, changes });
+    const restarter = relauncher && new Restarter({ config, changes, relauncher, agentLimit: () => orchestrator.agentLimit().limit });
     // One set for both servers: the MCP tools call their own copy of the API, which needs the same routes.
-    const appOptions = { config, changes, orchestrator, commandPoller, extensionRoutes };
+    const appOptions = { config, changes, orchestrator, commandPoller, restarter, extensionRoutes };
     // Binding the port comes before touching any agent, so a second server on this port stops here.
     const server = await startServer(db, port, appOptions);
     api = server;
@@ -105,28 +138,14 @@ export async function runServer(argv: string[], usage: string): Promise<void> {
     console.log(`Config: ${configPath()}`);
     console.log(`Database: ${dbPath()}`);
 
-    let stopping = false;
-    const shutdown = () => {
-      if (stopping) return;
-      stopping = true;
-      scheduler.stop();
-      console.log("Stopping agents...");
-      void Promise.all([orchestrator.shutdown(), commandPoller.stop()])
-        .then(() => Promise.all([mcp.close(), server.close()]))
-        .catch((error: unknown) => console.error(error))
-        .finally(() => {
-          db?.close();
-          lock?.release();
-          // Anything left, such as a stuck pipe to a dead agent, shouldn't hold the terminal.
-          process.exit(0);
-        });
-    };
+    const { stop, stopping } = shutdownOf({ scheduler, orchestrator, commandPoller, servers: [mcp, server], db, lock });
     // SIGHUP is a closed terminal, and on Windows SIGBREAK is Ctrl+Break.
-    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) process.on(signal, shutdown);
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) process.on(signal, stop);
+    restarter?.start(stop);
 
     await orchestrator.start(mcpUrl);
     // After the orchestrator, so the first children it creates are picked up straight away.
-    if (!stopping) scheduler.start();
+    if (!stopping()) scheduler.start();
     commandPoller.start();
   } catch (error) {
     // Such as the MCP port being taken: neither port should keep the process alive.

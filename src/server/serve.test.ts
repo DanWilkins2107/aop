@@ -1,13 +1,14 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { aopHome } from "./shared/paths.js";
+import type { RestartView } from "../shared/config/types.js";
 import type { StagesView } from "../shared/stages/types.js";
 import { TEST_MCP_PORT_ENV } from "./testMcpPortEnv.js";
-import { makeHome } from "../../test-shared/harness.js";
+import { CONFIG_YAML, makeHome } from "../../test-shared/harness.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const running: ChildProcess[] = [];
@@ -26,13 +27,15 @@ function fakeUser(): { home: string; env: NodeJS.ProcessEnv } {
 }
 
 function run(script: string, args: string[], env: NodeJS.ProcessEnv) {
-  const child = spawn(process.execPath, ["--import", "tsx", script, ...args], { cwd: ROOT, env });
+  const child = spawn(process.execPath, ["--import", "tsx", script, ...args], { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe", "ipc"] });
   running.push(child);
   let out = "";
-  child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
-  child.stderr.on("data", (chunk: Buffer) => (out += chunk.toString()));
+  child.stdout?.on("data", (chunk: Buffer) => (out += chunk.toString()));
+  child.stderr?.on("data", (chunk: Buffer) => (out += chunk.toString()));
+  const messages: unknown[] = [];
+  child.on("message", (message) => messages.push(message));
   const exited = new Promise<number | null>((done) => child.on("exit", done));
-  return { output: () => out, exited };
+  return { output: () => out, exited, messages };
 }
 
 async function urlFrom(output: () => string, exited: Promise<number | null>): Promise<string> {
@@ -110,5 +113,30 @@ describe("starting the server", () => {
     expect(await (await fetch(`${url}/api/projects`)).json()).toEqual([]);
     expect(await (await fetch(`${url}/api/agents/limit`)).json()).toEqual({ limit: 2, running: 0, queued: 0 });
     expect(((await (await fetch(`${url}/api/stages`)).json()) as StagesView).start).toBe("triage");
+    // Nothing would start it again.
+    expect(await (await fetch(`${url}/api/restart`)).json()).toEqual({ can_restart: false, restarting: false, changed: [] });
+    expect((await fetch(`${url}/api/restart`, { method: "POST" })).status).toBe(409);
+  });
+
+  it("from `aop serve`, asks for a restart once the config has changed, and exits", { timeout: 60_000 }, async () => {
+    const { env } = fakeUser();
+    const home = makeHome();
+    // As the process that built it starts it, so that it doesn't build this checkout.
+    const { output, exited, messages } = run("src/cli/main.ts", ["serve", "--agents=2"], { ...env, AOP_HOME: home, AOP_SELF_BUILT: "1" });
+    const restart = `${await urlFrom(output, exited)}/api/restart`;
+    await expect.poll(async () => (await fetch(restart)).json()).toEqual({ can_restart: true, restarting: false, changed: [] });
+
+    const config = join(home, "config.yaml");
+    appendFileSync(config, "nonsense: true\n");
+    expect(((await (await fetch(restart)).json()) as RestartView).changed).toEqual([config]);
+    const refusal = await fetch(restart, { method: "POST" });
+    expect(refusal.status).toBe(422);
+    expect(await refusal.text()).toContain("nonsense");
+
+    writeFileSync(config, `${CONFIG_YAML}# Edited.\n`);
+    const answer = await fetch(restart, { method: "POST" });
+    expect(await answer.json()).toEqual({ can_restart: true, restarting: true, changed: [config] });
+    expect(await exited).toBe(0);
+    expect(messages).toEqual([{ type: "aop_restart", agentLimit: 2 }]);
   });
 });

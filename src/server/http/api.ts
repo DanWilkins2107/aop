@@ -19,6 +19,7 @@ import { ChangeFeed, EVERYTHING, eventsMark, eventsNotice, mergeNotices, type Ch
 import type { Db } from "../db/db.js";
 import { openSteerSessionNode } from "../nodes/claims.js";
 import type { Orchestrator } from "../runs/orchestrator.js";
+import type { Restarter } from "../runs/restarter.js";
 import { getRun } from "../runs/runs.js";
 import type { CommandPoller } from "../schedule/commandPoller.js";
 import { ApiError, ConfigError, refused } from "../shared/errors.js";
@@ -74,6 +75,8 @@ export interface AppOptions {
   webDir?: string;
   /** Runs agents. Without one, the routes that need it refuse. */
   orchestrator?: Orchestrator;
+  /** Restarts the server. Without one, the UI offers no restart. */
+  restarter?: Restarter | undefined;
   /** Runs stages' commands. Without one, the route that shows them refuses. */
   commandPoller?: CommandPoller;
   /** The routes extensions add, as `extendRoutes` layered them. */
@@ -144,12 +147,6 @@ export function createApp(db: Db, options: AppOptions): Hono {
     changes.notify(notices.length === 0 ? EVERYTHING : notices.reduce(mergeNotices));
   });
 
-  /** A project's own row: its nodes' messages, events, links and edges are untouched unless `nodeIds` says. */
-  const touchedProject = (projectId: string, nodeIds: string[] | null = []): ChangeNotice => ({
-    project_ids: [projectId],
-    node_ids: nodeIds,
-  });
-
   app.onError((error, c) => {
     if (error instanceof ApiError) return errorResponse(c, error.status, error.code, error.message, error.details);
     if (error instanceof ConfigError) {
@@ -190,9 +187,10 @@ export function createApp(db: Db, options: AppOptions): Hono {
     config: options.config,
     orchestrator,
     maybeOrchestrator: options.orchestrator,
+    restarter: options.restarter,
     commandPoller: () => required(options.commandPoller, "This server doesn't run commands"),
     touch: (c, notice) => touched.set(c.req.raw, notice),
-    touchedProject,
+    touchedProject: (projectId, nodeIds = []) => ({ project_ids: [projectId], node_ids: nodeIds }),
   };
   for (const routes of [projectRoutes, stageRoutes, improvementRoutes, nodeRoutes, runRoutes, commandRoutes]) routes(context);
   mountExtensionRoutes(app, options.extensionRoutes ?? []);

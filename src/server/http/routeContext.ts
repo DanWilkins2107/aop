@@ -7,6 +7,7 @@ import type { AopConfig } from "../config/config.js";
 import type { ChangeNotice } from "../db/changes.js";
 import type { Db } from "../db/db.js";
 import type { Orchestrator } from "../runs/orchestrator.js";
+import type { Restarter } from "../runs/restarter.js";
 import type { CommandPoller } from "../schedule/commandPoller.js";
 import { badRequest } from "../shared/errors.js";
 
@@ -19,6 +20,8 @@ export interface RouteContext {
   orchestrator(): Orchestrator;
   /** The orchestrator, if this server has one. */
   maybeOrchestrator: Orchestrator | undefined;
+  /** Restarts the server, if something is there to start it again. */
+  restarter: Restarter | undefined;
   /** Runs stages' commands. Refuses if this server doesn't. */
   commandPoller(): CommandPoller;
   /**

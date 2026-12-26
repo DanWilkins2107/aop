@@ -1,6 +1,7 @@
 // `aop serve` from a git checkout rebuilds itself, with the extensions `config.yaml` lists compiled
 // in, every time, so updating AOP or an extension is a restart. An installed package has no sources,
-// so it can't, and refuses to serve extensions.
+// so it can't, and refuses to serve extensions. It stays running as the server's parent, to do the same
+// again when the server asks for a restart.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -9,9 +10,11 @@ import { aopHome } from "../../../server/shared/paths.js";
 import { noCwdLookupEnv } from "../../../shared/os/noCwdLookupEnv.js";
 import { buildExtensions } from "./extensionBuild.js";
 import { readExtensions } from "./extensions.js";
+import { readRestart, SELF_BUILT_ENV, withAgentLimit } from "./relaunch.js";
 
-/** Set in the re-run process, so it serves instead of checking again. */
-const SELF_BUILT_ENV = "AOP_SELF_BUILT";
+/** How long a server's last message can take to arrive once it has exited. */
+const LAST_MESSAGE_MS = 1_000;
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const;
 
 /** The checkout `main.js` was built from, or null if it isn't running from a checkout's `dist/`. */
 export function sourceCheckout(mainFile: string): string | null {
@@ -74,50 +77,84 @@ function npm(root: string, args: string[]): boolean {
   return result.status === 0;
 }
 
-/**
- * Before `aop serve`: rebuild the checkout with its extensions, then re-run the fresh build, since
- * this process has already loaded the old one. Returns true if it took over (the caller must do
- * nothing more).
- */
-export async function serveFreshBuild(mainFile: string, argv: string[], env: NodeJS.ProcessEnv): Promise<boolean> {
-  if (env[SELF_BUILT_ENV] !== undefined) return false;
+/** Builds the checkout with the extensions `config.yaml` lists now. Returns why it couldn't, or null once built. */
+function build(root: string, env: NodeJS.ProcessEnv): string | null {
   const listed = readExtensions(aopHome(env));
-  if (!listed.ok) return fail(["AOP won't serve, as its extensions have problems:", ...listed.problems].join("\n"));
-  const root = sourceCheckout(mainFile);
-  if (root === null) {
-    return listed.extensions.length > 0 ? fail("Extensions are compiled into AOP, so it must run from a git checkout to use them.") : false;
-  }
-
+  if (!listed.ok) return extensionProblems(listed.problems);
   console.error("Building AOP…");
-  if (!installed(root) && !npm(root, ["install"])) return fail("`npm install` failed, so AOP wasn't rebuilt.");
+  if (!installed(root) && !npm(root, ["install"])) return "`npm install` failed, so AOP wasn't rebuilt.";
   const problems = buildExtensions(root, listed.extensions, (line) => {
     console.error(line);
   });
-  if (problems.length > 0) return fail([...problems, "AOP won't serve without them. Fix it, or take it out of extensions: in config.yaml."].join("\n"));
-  if (!npm(root, ["run", "build"])) return fail("The build failed, so AOP won't serve the old one. Fix it and run `aop serve` again.");
+  if (problems.length > 0) return [...problems, "AOP won't serve without them. Fix it, or take it out of extensions: in config.yaml."].join("\n");
+  return npm(root, ["run", "build"]) ? null : "The build failed, so AOP won't serve the old one. Fix it and run `aop serve` again.";
+}
 
+const extensionProblems = (problems: string[]) => ["AOP won't serve, as its extensions have problems:", ...problems].join("\n");
+
+/** Runs the built server until it exits. Returns its exit code, and the arguments to run it with again if it asked for a restart. */
+export async function runBuilt(mainFile: string, argv: string[], env: NodeJS.ProcessEnv): Promise<{ code: number; again: string[] | null }> {
   const child = spawn(process.execPath, [...process.execArgv, mainFile, ...argv], {
-    stdio: "inherit",
+    stdio: ["inherit", "inherit", "inherit", "ipc"],
     env: { ...env, [SELF_BUILT_ENV]: "1" },
+  });
+  let again: string[] | null = null;
+  child.on("message", (message) => {
+    const restart = readRestart(message);
+    if (restart !== null) again = withAgentLimit(argv, restart.agentLimit);
   });
   // A terminal sends Ctrl+C, Ctrl+Break and closing to the child too, so this process only has to
   // stay alive until the child has shut down. Elsewhere, pass signals on. Not on Windows, where
   // `kill` ends the child at once instead of letting it stop its agents.
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) {
-    process.on(signal, () => {
-      if (process.platform !== "win32") child.kill(signal);
-    });
-  }
+  let told = false;
+  const onSignal = (signal: NodeJS.Signals) => {
+    told = true;
+    if (process.platform !== "win32") child.kill(signal);
+  };
+  for (const signal of SIGNALS) process.on(signal, onSignal);
   const code = await new Promise<number>((resolve) => {
     child.on("error", (error) => {
       console.error(error);
       resolve(1);
     });
     child.on("exit", (status) => {
-      resolve(status ?? 1);
+      const done = () => {
+        resolve(status ?? 1);
+      };
+      if (!child.connected) {
+        done();
+        return;
+      }
+      child.once("disconnect", done);
+      setTimeout(done, LAST_MESSAGE_MS).unref();
     });
   });
-  process.exitCode = code;
+  // So that they end this process while it's building.
+  for (const signal of SIGNALS) process.off(signal, onSignal);
+  return { code, again: told ? null : again };
+}
+
+/**
+ * Before `aop serve`: rebuild the checkout with its extensions, then re-run the fresh build, since
+ * this process has already loaded the old one. Does it again each time the server asks for a restart.
+ * Returns true if it took over (the caller must do nothing more).
+ */
+export async function serveFreshBuild(mainFile: string, argv: string[], env: NodeJS.ProcessEnv): Promise<boolean> {
+  if (env[SELF_BUILT_ENV] !== undefined) return false;
+  const listed = readExtensions(aopHome(env));
+  if (!listed.ok) return fail(extensionProblems(listed.problems));
+  const root = sourceCheckout(mainFile);
+  if (root === null) {
+    return listed.extensions.length > 0 ? fail("Extensions are compiled into AOP, so it must run from a git checkout to use them.") : false;
+  }
+
+  for (let next: string[] | null = argv; next !== null; ) {
+    const problem = build(root, env);
+    if (problem !== null) return fail(problem);
+    const { code, again }: Awaited<ReturnType<typeof runBuilt>> = await runBuilt(mainFile, next, env);
+    process.exitCode = code;
+    next = again;
+  }
   return true;
 }
 

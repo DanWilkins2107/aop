@@ -11,8 +11,9 @@ export const serve: Command = {
   async run(_c, argv) {
     // Loaded here because every other command only talks HTTP, and shouldn't need the database's native module.
     const { runServer } = await import("../../../server/serve.js");
+    const { relauncherFor } = await import("./relaunch.js");
     // The server belongs to the process, so it prints, and sets the exit code, there.
-    await runServer(argv, usageError(usage).message);
+    await runServer(argv, usageError(usage).message, relauncherFor(process));
     return Number(process.exitCode ?? 0);
   },
 };

@@ -5,7 +5,7 @@ import { directives, until, world, type World } from "../../../test-shared/agent
 const TIMEOUT = { timeout: 120_000 };
 
 /** What the run's agent recorded of how it was started. */
-function started(w: World, file: string, runId: string): Promise<{ stdin: string; argv: string[] }> {
+function started(file: string, runId: string): Promise<{ stdin: string; argv: string[] }> {
   return until(`run ${runId} to record its start`, () => {
     try {
       const record = JSON.parse(readFileSync(file, "utf8")) as { stdin: string; argv: string[]; env: Record<string, string> };
@@ -21,7 +21,7 @@ async function running(w: World, ...extra: string[]) {
   const file = w.file("start.json");
   const node = await w.create(directives(...extra, `record ${file}`, "hang"));
   const run = await w.runStarted(node.id);
-  expect((await started(w, file, run.id)).argv).not.toContain("--resume");
+  expect((await started(file, run.id)).argv).not.toContain("--resume");
   const session = await until("the session to be recorded", () => w.runs(node.id)[0]?.session_id);
   return { node, file, session };
 }
@@ -33,7 +33,7 @@ describe("an agent a restart stopped", () => {
 
     await w.restartOrchestrator();
     const run = await w.runStarted(node.id, 2);
-    const { argv, stdin } = await started(w, file, run.id);
+    const { argv, stdin } = await started(file, run.id);
     expect(argv.slice(-2)).toEqual(["--resume", session]);
     expect(stdin).toContain("Carry on from where you left off");
     expect(stdin).toContain(`Run: ${run.id}`);
@@ -46,7 +46,7 @@ describe("an agent a restart stopped", () => {
 
     await w.restartOrchestrator();
     const run = await w.runStarted(node.id, 3);
-    const { argv, stdin } = await started(w, file, run.id);
+    const { argv, stdin } = await started(file, run.id);
     expect(argv).not.toContain("--resume");
     expect(stdin).not.toContain("Carry on from where you left off");
     expect(w.runs(node.id).map(({ end_reason }) => end_reason)).toEqual(["shutdown", "failed", null]);
@@ -62,6 +62,6 @@ describe("an agent a restart stopped", () => {
     expect((await w.call("POST", `/nodes/${node.id}/unblock`, {})).status).toBe(200);
     await w.restartOrchestrator();
     const run = await w.runStarted(node.id, 2);
-    expect((await started(w, file, run.id)).argv).not.toContain("--resume");
+    expect((await started(file, run.id)).argv).not.toContain("--resume");
   });
 });

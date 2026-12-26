@@ -36,7 +36,7 @@ export interface AopConfig extends Settings {
   openFromPath: string;
   graph: StageGraph;
   /** Projects with a process of their own, by project ID. Every other project follows `graph`. */
-  projectStages: Map<string, { path: string; graph: StageGraph }>;
+  projectStages: Map<string, LinkedStages>;
   /** Absolute path to `improvement_stages.yaml`, or null when improvements are off. */
   improvementStagesPath: string | null;
   /** The improvement pipeline, or null when improvements are off. */
@@ -45,10 +45,19 @@ export interface AopConfig extends Settings {
   improvementsDir: string;
   /** The git repo holding `improvementsDir`, which Raise PR needs, or null. */
   improvementsRepo: string | null;
+  /** The text of `config.yaml` and each process file, by absolute path, as loaded. Null if it couldn't be read. */
+  sources: Map<string, string | null>;
   /** Each prompt file's text, by absolute path, as read with the rest. */
   prompts: Map<string, string>;
   /** The built extensions' prompt folders, which process files can name prompts from. */
   extensionPrompts: ExtensionPrompts;
+}
+
+interface LinkedStages {
+  path: string;
+  graph: StageGraph;
+  /** The file's text. */
+  source: string | null;
 }
 
 const mappingSchema = z.record(z.string(), z.unknown());
@@ -65,15 +74,31 @@ function loadLinkedStages(
   problems: string[],
   extensions: ExtensionPrompts,
   label?: string,
-): { path: string; graph: StageGraph } | null {
+): LinkedStages | null {
   const path = resolveConfigPath(home, setting);
   if (!existsSync(path)) {
     problems.push(`${path}: file not found. Create it, or point "${key}" in ${file} at your process file.`);
     return null;
   }
+  // Before it's parsed, so that an edit in between shows as a change.
+  const source = readText(path);
   const { graph, problems: stageProblems } = loadStagesFile(path, label, extensions);
   problems.push(...stageProblems);
-  return { path, graph };
+  return { path, graph, source };
+}
+
+/** A file's text, or null if it can't be read. */
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** The files a loaded config came from that hold something else now, or have gone. */
+export function changedFiles(config: Pick<AopConfig, "sources" | "prompts">): string[] {
+  return [...config.sources, ...config.prompts].filter(([path, text]) => readText(path) !== text).map(([path]) => path);
 }
 
 /** Each `project_stages` entry's process. Its problems name the project, since stage problems don't name the file. */
@@ -83,8 +108,8 @@ function loadProjectStages(
   raw: unknown,
   problems: string[],
   extensions: ExtensionPrompts,
-): Map<string, { path: string; graph: StageGraph }> {
-  const loaded = new Map<string, { path: string; graph: StageGraph }>();
+): Map<string, LinkedStages> {
+  const loaded = new Map<string, LinkedStages>();
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return loaded;
   for (const [projectId, setting] of Object.entries(raw)) {
     const key = `project_stages.${projectId}`;
@@ -137,6 +162,7 @@ function readConfig(home: string, extensions: ExtensionPrompts): AopConfig {
     ]);
   }
 
+  const source = readText(file);
   const parsed = parseYamlFile(file);
   if (!parsed.ok) throw new ConfigError(parsed.problems);
   const mapping = mappingSchema.safeParse(parsed.value);
@@ -178,9 +204,12 @@ function readConfig(home: string, extensions: ExtensionPrompts): AopConfig {
     improvementGraph: improvements?.graph ?? null,
     improvementsDir,
     improvementsRepo: repoAround(improvementsDir),
+    sources: new Map([[file, source], ...linkedSources([stages, ...projectStages.values(), improvements])]),
   };
   return { ...config, prompts: readPrompts(file, config) };
 }
+
+const linkedSources = (linked: (LinkedStages | null)[]) => linked.flatMap((one) => (one === null ? [] : [[one.path, one.source] as const]));
 
 /** Each prompt file's text, read now so a run uses what was there at the start. */
 function readPrompts(file: string, config: Omit<AopConfig, "prompts">): Map<string, string> {
