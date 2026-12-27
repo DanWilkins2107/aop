@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { openDb } from "../db/db.js";
 import { isAlive, killTree, readProcessStarts, waitGone } from "../os/osProcesses.js";
+import { runServer } from "../serve.js";
 import { listProcesses, recordProcess } from "./runs.js";
 import type { NodeView } from "../../shared/nodes/types.js";
 import type { ProjectRow } from "../../shared/projects/types.js";
@@ -11,7 +11,9 @@ import type { AgentProcessView, ReapResult } from "../../shared/runs/types.js";
 import { directives, fakeConfig, nodeArgs, pidIn, settle, toolCall, until, world, type World } from "../../../test-shared/agents.js";
 import { makeHome, makeRepo } from "../../../test-shared/harness.js";
 
-const TIMEOUT = { timeout: 120_000 };
+const TIMEOUT = { timeout: 180_000 };
+/** The longest to wait for a new server process, which has all its code to load. */
+const SLOW_START_MS = 90_000;
 
 /** Long-running processes the tests start themselves, standing in for ones AOP has lost track of. */
 const strays: ChildProcess[] = [];
@@ -304,9 +306,55 @@ function realServer(home: string) {
   let output = "";
   child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  const url = until("the server's URL", () => /http:\/\/127\.0\.0\.1:\d+/.exec(output)?.[0]);
+  let closed = false;
+  // "close" rather than "exit", so all the output has arrived.
+  child.once("close", () => (closed = true));
   const exited = new Promise<void>((done) => child.once("exit", () => done()));
-  return { child, url, output: () => output, exited };
+  /** Waits for the server to listen. Fails with its output, straight away if it exits first. */
+  const listening = async (): Promise<string> => {
+    const find = () => /AOP listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(output)?.[1];
+    const found = await until("the server's URL", () => find() ?? (closed && "closed"), SLOW_START_MS).catch((error: Error) => {
+      throw new Error(`${error.message}. Its output:\n${output}`);
+    });
+    if (found === "closed") throw new Error(`The server exited (${child.exitCode ?? child.signalCode}) before listening. Its output:\n${output}`);
+    return found;
+  };
+  return { child, listening, exited };
+}
+
+/**
+ * Starts a server as `aop serve` does, but in this process, which has its code loaded already: a new
+ * process can take over 30 seconds to load it on a busy Windows machine. Returns once it has cleared up
+ * what a crash left, or refused to start. If it started, it's stopped when the test finishes.
+ */
+async function serveHere(home: string): Promise<{ started: boolean; exitCode: typeof process.exitCode; errors: string }> {
+  const outerExitCode = process.exitCode;
+  vi.stubEnv("AOP_HOME", home);
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const before = new Set(process.listeners("SIGHUP"));
+  onTestFinished(async () => {
+    const stop = process.listeners("SIGHUP").find((listener) => !before.has(listener));
+    if (stop) {
+      for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) process.off(signal, stop);
+      // Exiting is the last thing a clean shutdown does.
+      await new Promise<void>((done) => {
+        vi.spyOn(process, "exit").mockImplementation((() => done()) as unknown as typeof process.exit);
+        stop("SIGHUP");
+      });
+    }
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  }, 60_000);
+
+  await runServer(["--port", "0"], "");
+  const exitCode = process.exitCode;
+  process.exitCode = outerExitCode;
+  return {
+    started: log.mock.calls.flat().some((line) => String(line).startsWith("AOP listening on ")),
+    exitCode,
+    errors: error.mock.calls.flat().map(String).join("\n"),
+  };
 }
 
 describe("a real server process", () => {
@@ -315,11 +363,13 @@ describe("a real server process", () => {
   async function setUp() {
     const home = makeHome({ "config.yaml": fakeConfig() });
     const first = realServer(home);
-    const url = await first.url;
+    const url = await first.listening();
     const post = async <T>(path: string, body: unknown) =>
       (await (await fetch(`${url}/api${path}`, { method: "POST", body: JSON.stringify(body) })).json()) as T;
     const project = await post<ProjectRow>("/projects", { repo_path: makeRepo() });
-    return { home, first, url, post, project };
+    const create = (...lines: string[]) =>
+      post<NodeView>(`/projects/${project.id}/nodes`, { type: "hotfix", title: "t", body: directives(...lines) });
+    return { home, first, url, create };
   }
 
   /** A fake agent's process, killed when the test finishes if a failure left it running. */
@@ -331,183 +381,91 @@ describe("a real server process", () => {
     return pid;
   }
 
-  function dbNode(home: string, id: string): NodeView {
+  function query<T>(home: string, sql: string, ...values: string[]): T {
     const db = openDb(join(home, "aop.db"));
     try {
-      return db.prepare("SELECT * FROM nodes WHERE id = ?").get(id) as NodeView;
+      return db.prepare(sql).get(...values) as T;
     } finally {
       db.close();
     }
   }
+  const dbNode = (home: string, id: string) => query<NodeView>(home, "SELECT * FROM nodes WHERE id = ?", id);
+  const recordOf = (home: string, nodeId: string) =>
+    query<{ children: string | null } | undefined>(home, "SELECT children FROM agent_processes WHERE node_id = ?", nodeId);
 
-  it("after a crash, the next start kills the orphan and fails its node", TIMEOUT, async () => {
-    const { home, first, post, project } = await setUp();
-    const pidFile = join(home, "agent.pid");
-    const childFile = join(home, "child.pid");
-    const node = await post<NodeView>(`/projects/${project.id}/nodes`, {
-      type: "hotfix",
-      title: "t",
-      body: directives(`pid ${pidFile}`, `child ${childFile}`, "hang"),
-    });
-    const pid = await agentPid(pidFile);
-    const child = await agentPid(childFile);
-    await until("the process record", () => {
-      const db = openDb(join(home, "aop.db"));
-      try {
-        return (db.prepare("SELECT children FROM agent_processes").get() as { children: string | null } | undefined)?.children;
-      } finally {
-        db.close();
-      }
-    });
-
-    // TerminateProcess on Windows and SIGKILL elsewhere: no handler runs, which is what a crash is.
-    first.child.kill("SIGKILL");
-    await first.exited;
-    expect(isAlive(pid)).toBe(true);
-
-    const second = realServer(home);
-    await second.url;
-    try {
-      expect(await waitGone(pid, 20_000)).toBe(true);
-      expect(await waitGone(child, 20_000)).toBe(true);
-      await until("the node to fail", () => dbNode(home, node.id).stage === "failed");
-      expect(dbNode(home, node.id)).toMatchObject({ return_stage: "implement", claimed_by: null });
-    } finally {
-      second.child.kill("SIGKILL");
-      await second.exited;
-    }
-  });
-
-  it("a crash straight after launch leaves nothing the next start can't find, even what the agent starts later", TIMEOUT, async () => {
-    const { home, first, post, project } = await setUp();
+  // One crash for every case, because each real server is slow to start.
+  it("after a crash, the next start kills what's left, even what an agent started later, and fails the nodes", TIMEOUT, async () => {
+    const { home, first, create } = await setUp();
     const file = (name: string) => join(home, name);
-    const node = await post<NodeView>(`/projects/${project.id}/nodes`, {
-      type: "hotfix",
-      title: "t",
-      // Everything below the agent starts after the server has gone, so none of it is on record.
-      body: directives(`pid ${file("agent.pid")}`, "sleep 2500", `child ${file("child.pid")}`, `grandchild ${file("grandchild.pid")}`, "hang"),
-    });
-    const readPid = (name: string) => () => {
-      try {
-        return Number(readFileSync(file(name), "utf8")) || null;
-      } catch {
-        return null;
-      }
-    };
+
+    const orphan = await create(`pid ${file("orphan.pid")}`, `child ${file("orphan-child.pid")}`, "hang");
+    const dead = await create(`pid ${file("dead.pid")}`, "hang");
+    const orphanPids = [await agentPid(file("orphan.pid")), await agentPid(file("orphan-child.pid"))];
+    const deadPid = await agentPid(file("dead.pid"));
+    await until("the orphan's child on record", () => recordOf(home, orphan.id)?.children);
+
+    // Everything below this agent starts after the server has gone, so none of it is on record.
+    const late = await create(
+      `pid ${file("late.pid")}`,
+      "sleep 2500",
+      `child ${file("late-child.pid")}`,
+      `grandchild ${file("late-grandchild.pid")}`,
+      "hang",
+    );
     // As soon as the agent has its prompt, which is the earliest a crash leaves anything to find:
     // before that, the broken pipe means the agent never gets its instructions.
-    const agent = await until("agent", readPid("agent.pid"), 30_000);
+    const latePid = await agentPid(file("late.pid"));
     // TerminateProcess on Windows and SIGKILL elsewhere: no handler runs, which is what a crash is.
     first.child.kill("SIGKILL");
     await first.exited;
-    const db = openDb(join(home, "aop.db"));
-    const record = db.prepare("SELECT children FROM agent_processes").get() as { children: string | null };
-    db.close();
-    // What the agent starts from here on can't be on record, whatever the record already holds.
+    const record = recordOf(home, late.id);
     expect(record).toBeDefined();
 
-    const pids = [agent, await until("child", readPid("child.pid")), await until("grandchild", readPid("grandchild.pid"))];
-    expect(record.children ?? "").not.toContain(String(pids[1]));
-    try {
-      expect(pids.map(isAlive)).toEqual([true, true, true]);
-      const second = realServer(home);
-      await second.url;
-      try {
-        for (const pid of pids) expect(await waitGone(pid, 30_000)).toBe(true);
-        await until("the node to fail", () => dbNode(home, node.id).stage === "failed");
-        await until("the record to go", () => {
-          const db = openDb(join(home, "aop.db"));
-          try {
-            return (db.prepare("SELECT count(*) AS n FROM agent_processes").get() as { n: number }).n === 0;
-          } finally {
-            db.close();
-          }
-        });
-      } finally {
-        second.child.kill("SIGKILL");
-        await second.exited;
-      }
-    } finally {
-      for (const pid of pids) if (isAlive(pid)) await killTree(pid);
+    const lateChild = await agentPid(file("late-child.pid"));
+    const lateGrandchild = await agentPid(file("late-grandchild.pid"));
+    // What the agent starts from here on can't be on record, whatever the record already holds.
+    expect(record?.children ?? "").not.toContain(String(lateChild));
+    // This agent dies too, which leaves only its record to find.
+    await killTree(deadPid);
+    expect(await waitGone(deadPid, 10_000)).toBe(true);
+    const left = [...orphanPids, latePid, lateChild, lateGrandchild];
+    expect(left.map(isAlive)).toEqual(left.map(() => true));
+
+    // A crash leaves no lock behind, so this one starts.
+    expect(await serveHere(home)).toMatchObject({ started: true, errors: "" });
+    for (const pid of left) expect(await waitGone(pid, 30_000)).toBe(true);
+    for (const { id } of [orphan, dead, late]) {
+      await until("the node to fail", () => dbNode(home, id).stage === "failed");
+      expect(dbNode(home, id)).toMatchObject({ return_stage: "implement", claimed_by: null });
     }
+    await until("the records to go", () => query<{ n: number }>(home, "SELECT count(*) AS n FROM agent_processes").n === 0);
   });
 
   it("a second server on the same AOP_HOME refuses to start, names the first, and leaves its agents alone", TIMEOUT, async () => {
-    const { home, first, url, post, project } = await setUp();
+    const { home, first, url, create } = await setUp();
     const pidFile = join(home, "agent.pid");
-    const node = await post<NodeView>(`/projects/${project.id}/nodes`, {
-      type: "hotfix",
-      title: "t",
-      body: directives(`pid ${pidFile}`, "hang"),
-    });
-    const pid = await until("the agent's pid", () => {
-      try {
-        return Number(readFileSync(pidFile, "utf8")) || null;
-      } catch {
-        return null;
-      }
-    });
-    try {
-      const second = realServer(home);
-      await second.exited;
-      expect(second.child.exitCode).toBe(1);
-      expect(second.output()).toContain("Another AOP server is already running");
-      expect(second.output()).toContain(`process ${first.child.pid} at ${url}, MCP at http://127.0.0.1:`);
-      expect(second.output()).toContain("so two can't run at once on one machine");
-      expect(second.output()).not.toMatch(/AOP listening/);
-
-      expect(isAlive(pid)).toBe(true);
-      expect(isAlive(first.child.pid!)).toBe(true);
-      expect(dbNode(home, node.id)).toMatchObject({ stage: "implement", claimed_by: "agent" });
-      // The first server still works.
-      expect((await fetch(`${url}/api/projects`)).status).toBe(200);
-    } finally {
-      first.child.kill("SIGKILL");
-      await first.exited;
-      if (isAlive(pid)) await killTree(pid);
-    }
-
-    // A crash leaves no lock behind: the next server starts.
-    const third = realServer(home);
-    await third.url;
-    third.child.kill("SIGKILL");
-    await third.exited;
-  });
-
-  it("after a crash where the agent died too, the next start fails its node", TIMEOUT, async () => {
-    const { home, first, post, project } = await setUp();
-    const pidFile = join(home, "agent.pid");
-    const node = await post<NodeView>(`/projects/${project.id}/nodes`, {
-      type: "hotfix",
-      title: "t",
-      body: directives(`pid ${pidFile}`, "hang"),
-    });
+    const node = await create(`pid ${pidFile}`, "hang");
     const pid = await agentPid(pidFile);
-    first.child.kill("SIGKILL");
-    await first.exited;
-    await killTree(pid);
-    await waitGone(pid, 10_000);
 
-    const second = realServer(home);
-    await second.url;
-    try {
-      await until("the node to fail", () => dbNode(home, node.id).stage === "failed");
-    } finally {
-      second.child.kill("SIGKILL");
-      await second.exited;
-    }
+    const second = await serveHere(home);
+    expect(second).toMatchObject({ started: false, exitCode: 1 });
+    expect(second.errors).toContain("Another AOP server is already running");
+    expect(second.errors).toContain(`process ${first.child.pid} at ${url}, MCP at http://127.0.0.1:`);
+    expect(second.errors).toContain("so two can't run at once on one machine");
+
+    expect(isAlive(pid)).toBe(true);
+    expect(isAlive(first.child.pid!)).toBe(true);
+    expect(dbNode(home, node.id)).toMatchObject({ stage: "implement", claimed_by: "agent" });
+    // The first server still works.
+    expect((await fetch(`${url}/api/projects`)).status).toBe(200);
   });
 
   // child.kill("SIGTERM") on Windows is TerminateProcess, so no handler can run. The end-to-end run
   // covers a real Ctrl+C on Windows.
   it.skipIf(process.platform === "win32")("SIGTERM stops agents and queues the node", TIMEOUT, async () => {
-    const { home, first, post, project } = await setUp();
+    const { home, first, create } = await setUp();
     const pidFile = join(home, "agent.pid");
-    const node = await post<NodeView>(`/projects/${project.id}/nodes`, {
-      type: "hotfix",
-      title: "t",
-      body: directives(`pid ${pidFile}`, "hang"),
-    });
+    const node = await create(`pid ${pidFile}`, "hang");
     const pid = await agentPid(pidFile);
     first.child.kill("SIGTERM");
     await first.exited;
