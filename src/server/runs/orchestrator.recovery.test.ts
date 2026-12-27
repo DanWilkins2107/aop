@@ -11,7 +11,8 @@ import type { AgentProcessView, ReapResult } from "../../shared/runs/types.js";
 import { directives, fakeConfig, nodeArgs, pidIn, settle, toolCall, until, world, type World } from "../../../test-shared/agents.js";
 import { makeHome, makeRepo } from "../../../test-shared/harness.js";
 
-const TIMEOUT = { timeout: 180_000 };
+// Well over any one wait inside, so that on a busy machine the stuck wait fails first and says why.
+const TIMEOUT = { timeout: 300_000 };
 /** The longest to wait for a new server process, which has all its code to load. */
 const SLOW_START_MS = 90_000;
 
