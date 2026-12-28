@@ -1,12 +1,12 @@
 // The node state machine. Every stage change goes through `applyStageChange`, and every stage action
 // a human or agent takes on a node is a function here: create, edit, next, move, ask, answer, fail,
-// retry, invalidate, restore, block, unblock, split and saving an improvement locally.
+// retry, invalidate, restore, block, unblock and split.
 
 import { endAgentTurn, endBranchTurn, openSteerSessionNode } from "./claims.js";
 import type { Db } from "../db/db.js";
 import { badRequest, refused } from "../shared/errors.js";
 import type { EventDataByKind } from "../../shared/events/types.js";
-import type { NodeKind, NodeRow, NodeView } from "../../shared/nodes/types.js";
+import type { NodeRow, NodeView } from "../../shared/nodes/types.js";
 import type { BuiltInStage, StageChangeVia } from "../../shared/stages/types.js";
 import { FINISHED_STAGES } from "../../shared/stages/finishedStages.js";
 import { isBuiltIn } from "../../shared/stages/isBuiltIn.js";
@@ -67,23 +67,17 @@ export function createNode(
     body?: string | undefined;
     parent_id?: string | undefined;
     actor: Actor;
-    /** Improvements are created through `createImprovement`, which holds the transaction. */
-    kind?: NodeKind;
   },
 ): NodeView {
-  const kind = input.kind ?? "work";
-  if (kind === "improvement" && graphs.improvement === null) {
-    throw refused("Improvements are off: config.yaml has no improvement_stages");
-  }
-  const graph = graphFor(graphs, { kind, project_id: projectId });
+  const graph = graphFor(graphs, { project_id: projectId });
   const { type, stage } = resolveStart(graph, input);
 
   const id = newId();
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO nodes (id, created_at, project_id, title, body, type, stage, kind)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, now(), projectId, input.title, input.body ?? "", type, stage, kind);
+      `INSERT INTO nodes (id, created_at, project_id, title, body, type, stage)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, now(), projectId, input.title, input.body ?? "", type, stage);
     appendEvent(db, id, input.actor, "node_created", { type, stage, title: input.title });
     // In the same transaction, so a child being split off can't be started before its parent holds it.
     if (input.parent_id !== undefined) {
@@ -214,14 +208,6 @@ export function markFailed(db: Db, node: NodeRow, input: { reason: string; runId
     actor: "system",
     detail: { reason: input.reason, run_id: input.runId },
   });
-}
-
-/**
- * Finishes an improvement whose proposals a human has just saved to their real files. The caller,
- * `applyProposals`, has checked it may, and holds the transaction that also records what was written.
- */
-export function markSavedLocally(db: Db, node: NodeRow): void {
-  applyStageChange(db, node, { stage: "done", type: node.type, via: "save_locally", actor: "human" });
 }
 
 function hasSubtaskChildren(db: Db, nodeId: string): boolean {

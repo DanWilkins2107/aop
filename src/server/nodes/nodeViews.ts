@@ -1,5 +1,5 @@
 // Node views: `toView` derives what a node row doesn't store, `holdersOf` and `holdersIn` find what
-// holds a node, and `listNodes`, `viewsOf` and `startableNodes` do the same for many nodes at once.
+// holds a node, and `listNodes` and `startableNodes` do the same for many nodes at once.
 
 import { nextFireAt } from "../shared/cron.js";
 import type { Db } from "../db/db.js";
@@ -211,20 +211,6 @@ export function viewOf(db: Db, graphs: Graphs, id: string): NodeView {
 export function listNodes(db: Db, graphs: Graphs, projectId: string): NodeView[] {
   const rows = db.prepare("SELECT * FROM nodes WHERE project_id = ? ORDER BY rowid").all(projectId) as NodeRow[];
   return viewsIn(db, rows, rows, [projectId], graphs);
-}
-
-/**
- * Views of rows the caller already has, each as `getNode` shows it, reading the process files once and
- * the holders and latest runs of all their projects in a handful of queries.
- */
-export function viewsOf(db: Db, rows: NodeRow[], graphs: Graphs): NodeView[] {
-  if (rows.length === 0) return [];
-  // A holder can be any node in the project, so read every node of those projects.
-  const projectIds = [...new Set(rows.map((node) => node.project_id))];
-  const everyNode = db
-    .prepare("SELECT id, stage, return_stage FROM nodes WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY rowid")
-    .all(JSON.stringify(projectIds)) as HolderState[];
-  return viewsIn(db, rows, everyNode, projectIds, graphs);
 }
 
 /** `rows` as views, given every node of their projects, `projectIds`, for the holder rules. */

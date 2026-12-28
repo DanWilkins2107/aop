@@ -36,7 +36,6 @@ function processFiles(home: string): EditableFile[] {
   if (typeof own === "object" && own !== null && !Array.isArray(own)) {
     for (const [projectId, setting] of Object.entries(own)) add(setting, `project_stages.${projectId}`);
   }
-  add(raw["improvement_stages"], "improvement_stages.yaml");
   return files;
 }
 

@@ -7,7 +7,7 @@ import { notFound } from "../shared/errors.js";
 import type { NodeRow, Turn } from "../../shared/nodes/types.js";
 import { isBuiltIn } from "../../shared/stages/isBuiltIn.js";
 import type { BuiltInStage } from "../../shared/stages/types.js";
-import { EMPTY_GRAPH, runsBranches, type StageGraph } from "../stages/stages.js";
+import { runsBranches, type StageGraph } from "../stages/stages.js";
 
 export function getNodeRow(db: Db, id: string): NodeRow {
   const node = db.prepare("SELECT * FROM nodes WHERE id = ?").get(id) as NodeRow | undefined;
@@ -15,32 +15,22 @@ export function getNodeRow(db: Db, id: string): NodeRow {
   return node;
 }
 
-/** Work nodes follow their project's own process or `stages.yaml`, and improvements their own pipeline. */
+/** Nodes follow their project's own process, or `stages.yaml`. */
 export interface Graphs {
   work: StageGraph;
   /** Projects with a process of their own, by project ID. */
   projects: Map<string, StageGraph>;
-  /** Null while improvements are off, which leaves every improvement on a stage that doesn't exist. */
-  improvement: StageGraph | null;
-  /** Whether outcomes leading to `raise_pr` are offered: `improvements_path` is inside a git repo. */
-  raisePrAvailable: boolean;
 }
-
-/** The stage an improvement's outcome must not lead to unless Raise PR is possible. */
-const RAISE_PR_STAGE = "raise_pr";
 
 export function graphsOf(config: AopConfig): Graphs {
   return {
     work: config.graph,
     projects: new Map([...config.projectStages].map(([id, own]) => [id, own.graph])),
-    improvement: config.improvementGraph,
-    raisePrAvailable: config.improvementsRepo !== null,
   };
 }
 
 /** The process a node follows, or a new node in that project would. */
-export function graphFor(graphs: Graphs, node: Pick<NodeRow, "kind" | "project_id">): StageGraph {
-  if (node.kind === "improvement") return graphs.improvement ?? EMPTY_GRAPH;
+export function graphFor(graphs: Graphs, node: Pick<NodeRow, "project_id">): StageGraph {
   return graphs.projects.get(node.project_id) ?? graphs.work;
 }
 
@@ -71,9 +61,7 @@ function outcomesOf(graph: StageGraph, node: NodeRow): Map<string, string> {
   return graph.types.get(node.type)?.stages.get(node.stage) ?? new Map();
 }
 
-/** The outcomes a node offers now. An improvement can't head for `raise_pr` without a git repo. */
+/** The outcomes a node offers now. */
 export function availableOutcomes(graphs: Graphs, node: NodeRow): Map<string, string> {
-  const outcomes = outcomesOf(graphFor(graphs, node), node);
-  if (node.kind !== "improvement" || graphs.raisePrAvailable) return outcomes;
-  return new Map([...outcomes].filter(([, target]) => target !== RAISE_PR_STAGE));
+  return outcomesOf(graphFor(graphs, node), node);
 }

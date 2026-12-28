@@ -97,7 +97,7 @@ const typeStageSchema = z.strictObject({
 function validateStages(
   raw: unknown,
   baseDir: string,
-  /** How problems name the file, such as `improvement_stages.yaml`. */
+  /** How problems name the file, such as `stages.yaml`. */
   fileLabel = "stages.yaml",
   extensions: ExtensionPrompts = builtExtensionPrompts(),
 ): { graph: StageGraph; problems: string[] } {
@@ -382,9 +382,6 @@ export function stagesSourceProblems(source: string, path: string, fileLabel?: s
   const parsed = parseYaml(source, path);
   return parsed.ok ? validateStages(parsed.value, dirname(path), fileLabel).problems : parsed.problems;
 }
-
-/** A process with nothing in it, for improvements while they're turned off. */
-export const EMPTY_GRAPH: StageGraph = { start: "", stages: new Map(), types: new Map() };
 
 /** Every prompt file the graph's agent stages use. */
 export function promptFiles(graph: StageGraph): string[] {

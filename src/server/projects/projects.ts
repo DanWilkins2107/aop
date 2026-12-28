@@ -1,6 +1,5 @@
 import { realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
-import { IMPROVEMENTS_PROJECT_ID } from "../../shared/improvements/improvementsProjectId.js";
 import type { NodeRow } from "../../shared/nodes/types.js";
 import type { ProjectRow } from "../../shared/projects/types.js";
 import type { AopConfig } from "../config/config.js";
@@ -9,16 +8,6 @@ import { ApiError, badRequest, notFound } from "../shared/errors.js";
 import { newId, now } from "../db/records.js";
 
 export type { ProjectRow };
-
-export { IMPROVEMENTS_PROJECT_ID };
-
-/** Creates the improvements project's row the first time it's needed. */
-export function ensureImprovementsProject(db: Db): void {
-  db.prepare("INSERT OR IGNORE INTO projects (id, created_at, name, repo_path) VALUES (?, ?, 'Improvements', NULL)").run(
-    IMPROVEMENTS_PROJECT_ID,
-    now(),
-  );
-}
 
 /** The same folder must give the same `repo_path` however it was spelled. */
 function existingFolder(repoPath: string): string {
@@ -65,11 +54,10 @@ export function addProject(db: Db, input: { name?: string | undefined; repo_path
 }
 
 export function listProjects(db: Db): ProjectRow[] {
-  return db.prepare("SELECT * FROM projects WHERE id <> ? ORDER BY rowid").all(IMPROVEMENTS_PROJECT_ID) as ProjectRow[];
+  return db.prepare("SELECT * FROM projects ORDER BY rowid").all() as ProjectRow[];
 }
 
 export function getProject(db: Db, id: string): ProjectRow {
-  if (id === IMPROVEMENTS_PROJECT_ID) throw notFound(`No project ${id}`);
   const project = db.prepare("SELECT * FROM projects WHERE id = ?").get(id) as ProjectRow | undefined;
   if (!project) throw notFound(`No project ${id}`);
   return project;
@@ -98,13 +86,12 @@ export function agentStartPath(project: Pick<ProjectRow, "repo_path">, config: P
   return project.repo_path ?? config.openFromPath;
 }
 
-/** Where a node's agents start. An improvement's never start in a project: only in `improvements_path`. */
+/** Where a node's agents start. */
 export function nodeStartPath(
   db: Db,
-  node: Pick<NodeRow, "kind" | "project_id">,
-  config: Pick<AopConfig, "openFromPath" | "improvementsDir">,
+  node: Pick<NodeRow, "project_id">,
+  config: Pick<AopConfig, "openFromPath">,
 ): string {
-  if (node.kind === "improvement") return config.improvementsDir;
   return agentStartPath(getProject(db, node.project_id), config);
 }
 
@@ -118,10 +105,6 @@ export function deleteProject(db: Db, id: string): ProjectRow {
 
   const projectNodes = "(SELECT id FROM nodes WHERE project_id = @id)";
   allowProjectDeletion(db, id, () => {
-    // Improvements outlive their source, keeping a copy of its text and title.
-    db.prepare(
-      `UPDATE improvements SET source_node_id = NULL, source_message_id = NULL WHERE source_node_id IN ${projectNodes}`,
-    ).run({ id });
     for (const table of ["links", "messages", "events", "runs", "steer_sessions", "branches", "command_runs"]) {
       db.prepare(`DELETE FROM ${table} WHERE node_id IN ${projectNodes}`).run({ id });
     }

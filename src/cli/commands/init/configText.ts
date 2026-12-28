@@ -42,11 +42,5 @@ agent_timeout_minutes: ${settings.agent_timeout_minutes}
 
 ${comment(ABOUT.stages)} It can live anywhere.
 stages: ${yamlScalar(settings.stages)}
-
-${comment(ABOUT.improvement_stages)} Leave it out to turn improvements off.
-improvement_stages: ./improvement_stages.yaml
-
-${comment(ABOUT.improvements_path)} Never config.yaml or a stages file.
-improvements_path: ${yamlScalar(settings.improvements_path)}
 `;
 }

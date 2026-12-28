@@ -1,24 +1,10 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.js";
-import { getNode, graphsOf, holdersOf, listNodes, startableNodes, viewsOf, type NodeRow, type NodeView } from "./nodes.js";
-import { addProject, IMPROVEMENTS_PROJECT_ID } from "../projects/projects.js";
+import { getNode, graphsOf, holdersOf, listNodes, startableNodes, type NodeView } from "./nodes.js";
+import { addProject } from "../projects/projects.js";
 import { beginRun, closeRun } from "../runs/runs.js";
 import { releaseAgentClaim } from "./claims.js";
-import type { ImprovementView } from "../../shared/improvements/types.js";
-import { ROOT } from "../../../test-shared/agents.js";
-import { CONFIG_YAML, harness, makeRepo, STAGES_YAML, type Harness } from "../../../test-shared/harness.js";
-
-/** A harness with the default improvement pipeline turned on. */
-function withImprovements(): Harness {
-  return harness({
-    "config.yaml": `${CONFIG_YAML}improvement_stages: ./improvement_stages.yaml\n`,
-    "improvement_stages.yaml": readFileSync(join(ROOT, "defaults", "improvement_stages.yaml"), "utf8"),
-    "prompts/draft_change.md": "Draft it.",
-    "prompts/raise_pr.md": "Raise it.",
-  });
-}
+import { harness, makeRepo, STAGES_YAML, type Harness } from "../../../test-shared/harness.js";
 
 /** A graph with every kind of holder, and the near misses that aren't holders. */
 async function variedGraph(h: Harness) {
@@ -187,30 +173,5 @@ describe("batched node views", () => {
         .filter((id) => expected.includes(id)),
     );
     expect(found.length).toBeGreaterThan(3);
-  });
-
-  it("keeps improvements out of a project's list, and shows them as getNode does", async () => {
-    const h = withImprovements();
-    const work = await h.create("dev", { title: "work" });
-    const captured = [];
-    for (const body of ["First idea", "Second idea"]) {
-      captured.push((await h.call<ImprovementView>("POST", "/api/improvements", { body })).body.node);
-    }
-    const [first, second] = captured;
-    // One moved on to a human stage, one left on its agent stage.
-    expect((await h.post(first!.id, "next", { outcome: "drafted", actor: "agent" })).status).toBe(200);
-
-    expect(listNodes(h.db, graphsOf(h.config()), h.projectId).map((node) => node.id)).toEqual([work.id]);
-    const rows = h.db.prepare("SELECT * FROM nodes WHERE kind = 'improvement' ORDER BY rowid").all() as NodeRow[];
-    expect(rows.map((row) => row.project_id)).toEqual([IMPROVEMENTS_PROJECT_ID, IMPROVEMENTS_PROJECT_ID]);
-    const ids = rows.map((row) => row.id);
-    expect(viewsOf(h.db, rows, graphsOf(h.config()))).toEqual(ids.map((id) => getNode(h.db, graphsOf(h.config()), id)));
-    expect(listNodes(h.db, graphsOf(h.config()), IMPROVEMENTS_PROJECT_ID)).toEqual(ids.map((id) => getNode(h.db, graphsOf(h.config()), id)));
-    expect(getNode(h.db, graphsOf(h.config()), first!.id).turn).toBe("human");
-
-    // The agent's turn follows each node's own pipeline.
-    const found = startableNodes(h.db, graphsOf(loadConfig())).map((node) => node.id);
-    expect(found).toContain(second!.id);
-    expect(found).not.toContain(first!.id);
   });
 });

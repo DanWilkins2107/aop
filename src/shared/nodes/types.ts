@@ -2,9 +2,6 @@ export type Actor = "human" | "agent" | "system";
 
 export type Turn = "agent" | "human";
 
-/** A node is project work, or an improvement to how agents work, which belongs to no project. */
-export type NodeKind = "work" | "improvement";
-
 export interface NodeRow {
   id: string;
   created_at: string;
@@ -18,7 +15,6 @@ export interface NodeRow {
   return_stage: string | null;
   spawned_by: string | null;
   claimed_by: "human" | "agent" | null;
-  kind: NodeKind;
 }
 
 export interface NodeView extends NodeRow {

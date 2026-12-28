@@ -23,9 +23,7 @@ export type StageChangeVia =
   | "block"
   | "unblock"
   | "split_start"
-  | "split_finish"
-  /** A human saved an improvement's proposals to their real files, which finished it. */
-  | "save_locally";
+  | "split_finish";
 
 /** A process file (the shared `stages.yaml` or a project's own), in file order. Built-in stages aren't listed unless a type uses one. */
 export interface StagesView {
@@ -60,11 +58,6 @@ export interface ProcessView {
   process: StagesView | null;
   /** Projects with a process of their own, when the config is valid. */
   project_processes: { project_id: string; stages_path: string; process: StagesView }[];
-  /** The improvement pipeline, when the config is valid and improvements are on. */
-  improvement_stages_path: string | null;
-  improvement_process: StagesView | null;
-  /** Things in the improvement pipeline that still load but no longer do what they did. */
-  improvement_notes: string[];
 }
 
 export interface NextRequest {

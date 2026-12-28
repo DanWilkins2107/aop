@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { IMPROVEMENTS_PROJECT_ID } from "../../shared/improvements/improvementsProjectId.js";
 import type { CommandRunView, CommandsView, CommandView } from "../../shared/schedule/types.js";
 import type { AopConfig } from "../config/config.js";
 import { type ChangeFeed, nodesNotice } from "../db/changes.js";
@@ -169,8 +168,8 @@ export class CommandPoller {
   }
 
   private stagesWithCommands(): string[] {
-    const graphs = [this.graphs.work, ...this.graphs.projects.values(), this.graphs.improvement];
-    const stages = graphs.flatMap((graph) => (graph === null ? [] : [...graph.stages]));
+    const graphs = [this.graphs.work, ...this.graphs.projects.values()];
+    const stages = graphs.flatMap((graph) => [...graph.stages]);
     return stages.flatMap(([name, stage]) => (stage.commands === undefined ? [] : [name]));
   }
 
@@ -276,7 +275,7 @@ export class CommandPoller {
   /** What a command reads on stdin. */
   private inputFor(nodeId: string) {
     const node = getNode(this.db, this.graphs, nodeId);
-    const project = node.project_id === IMPROVEMENTS_PROJECT_ID ? null : getProject(this.db, node.project_id);
+    const project = getProject(this.db, node.project_id);
     return {
       id: node.id,
       title: node.title,
@@ -285,7 +284,7 @@ export class CommandPoller {
       stage: node.stage,
       outcomes: node.available_outcomes.map(({ outcome }) => outcome),
       links: listLinks(this.db, nodeId).map(({ kind, url }) => ({ kind, url })),
-      project: project === null ? null : { id: project.id, name: project.name, path: project.repo_path },
+      project: { id: project.id, name: project.name, path: project.repo_path },
     };
   }
 }

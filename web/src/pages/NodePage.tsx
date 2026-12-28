@@ -1,7 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { EventView } from "../../../src/shared/events/types.js";
-import type { ImprovementDetail, ImprovementSource, ProposalView } from "../../../src/shared/improvements/types.js";
 import type { EdgeRow, LinkRow, MessageRow, NodeView } from "../../../src/shared/nodes/types.js";
 import type { ProjectRow } from "../../../src/shared/projects/types.js";
 import type { StagesView } from "../../../src/shared/stages/types.js";
@@ -24,7 +23,6 @@ import { Details } from "./node/Details.js";
 import { Messages } from "./node/Messages.js";
 import { MovingOn } from "./node/MovingOn.js";
 import { Part } from "./node/Part.js";
-import { Proposals } from "./node/Proposals.js";
 import { Subflow } from "./node/Subflow.js";
 import { extendable } from "../extendable/extendable.js";
 
@@ -33,17 +31,6 @@ const loadOwn = (nodeId: string) =>
     ([messages, events, edges, links]) => ({ messages, events, edges, links }),
   );
 
-/** An improvement belongs to no project and follows its own pipeline, so it's read whole each time. */
-async function loadImprovement(node: NodeView): Promise<NodeData> {
-  const [own, stages, improvement, proposals] = await Promise.all([
-    loadOwn(node.id),
-    api.improvementStages(),
-    api.improvement(node.id),
-    api.proposals(node.id),
-  ]);
-  return { node, ...own, stages, projectNodes: [node], projectEdges: [], project: null, improvement, proposals };
-}
-
 /**
  * The node, its own messages, events, edges and links, and its project's graph. On a refetch the node's
  * project is known, and a node never changes project, so the node comes from the project's nodes and its
@@ -51,10 +38,8 @@ async function loadImprovement(node: NodeView): Promise<NodeData> {
  */
 async function loadNode(nodeId: string, refresh: Refresh<NodeData> | null): Promise<NodeData> {
   const previous = refresh?.previous ?? null;
-  if (previous?.node.kind === "improvement") return loadImprovement(await api.node(nodeId));
   const ownChanged = refresh === null || touchesNode(refresh.change, nodeId, refresh.previous.node.project_id);
   const first = previous === null ? await api.node(nodeId) : null;
-  if (first?.kind === "improvement") return loadImprovement(first);
   const projectId = first?.project_id ?? previous!.node.project_id;
   const [own, graph] = await Promise.all([
     ownChanged || previous === null ? loadOwn(nodeId) : previous,
@@ -64,27 +49,7 @@ async function loadNode(nodeId: string, refresh: Refresh<NodeData> | null): Prom
   const node = first ?? graph.nodes.find((n) => n.id === nodeId) ?? (await api.node(nodeId));
   const { messages, events, edges, links } = own;
   const { stages, nodes: projectNodes, edges: projectEdges, project } = graph;
-  return { node, messages, events, edges, links, stages, projectNodes, projectEdges, project, improvement: null, proposals: [] };
-}
-
-/** "From: <message>", linking back to the message the improvement was captured from. */
-function SourceLink({ source }: { source: ImprovementSource | null }) {
-  if (source === null) return null;
-  const excerpt = source.excerpt.length > 160 ? `${source.excerpt.slice(0, 159)}…` : source.excerpt;
-  const where = `${source.project_name ?? "a deleted project"} › ${source.node_title}`;
-  return (
-    <p className="meta-note improvement-source">
-      From:{" "}
-      {source.node_id !== null ? (
-        <Link to={`/n/${source.node_id}${source.message_id ? `#m-${source.message_id}` : ""}`} className="inline-link" title={where}>
-          {excerpt}
-        </Link>
-      ) : (
-        <span title={where}>{excerpt}</span>
-      )}{" "}
-      <span className="muted">({where})</span>
-    </p>
-  );
+  return { node, messages, events, edges, links, stages, projectNodes, projectEdges, project };
 }
 
 interface NodeData {
@@ -97,9 +62,6 @@ interface NodeData {
   projectNodes: NodeView[];
   projectEdges: EdgeRow[];
   project: ProjectRow | null;
-  /** Set for an improvement. */
-  improvement: ImprovementDetail | null;
-  proposals: ProposalView[];
 }
 
 const LINK_LABELS: Record<LinkRow["kind"], string> = { pr: "PR", ticket: "Ticket" };
@@ -147,12 +109,8 @@ function HoldNotes({ node, nodeLink }: { node: NodeView; nodeLink: (id: string) 
 export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
   const { nodeId = "" } = useParams();
   const { data, error, reload } = useLiveData<NodeData>((refresh) => loadNode(nodeId, refresh), nodeId, {
-    // The node's view depends on the rest of its project: its holders, and its parents' titles. An
-    // improvement's also shows its source, in another project.
-    affects: (notice, shown) =>
-      shown === null ||
-      touchesProject(notice, shown.node.project_id) ||
-      (shown.improvement?.source?.project_id != null && touchesProject(notice, shown.improvement.source.project_id)),
+    // The node's view depends on the rest of its project: its holders, and its parents' titles.
+    affects: (notice, shown) => shown === null || touchesProject(notice, shown.node.project_id),
   });
 
   const titleOf = useMemo(() => {
@@ -179,11 +137,7 @@ export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
     <div className="node-canvas">
       <div className="page node-page" key={node.id}>
         <nav className="breadcrumb">
-          {data.improvement ? (
-            <Link to="/improvements">Improvements</Link>
-          ) : (
-            <Link to={`/p/${node.project_id}`}>{data.project?.name ?? "Graph"}</Link>
-          )}
+          <Link to={`/p/${node.project_id}`}>{data.project?.name ?? "Graph"}</Link>
         </nav>
 
         {error ? <ErrorNotice error={error} /> : null}
@@ -194,7 +148,6 @@ export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
             <ClaimMark node={node} />
           </p>
           <h1 className={node.stage === "invalidated" || byParent ? "title-dead" : undefined}>{node.title}</h1>
-          {data.improvement ? <SourceLink source={data.improvement.source} /> : null}
           {!node.stage_exists ? (
             <p className="meta-note meta-note-alert" role="alert">
               This node's stage is gone. <code>{node.stage}</code> is no longer in type <code>{node.type}</code> in
@@ -214,7 +167,7 @@ export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
           ) : null}
           <HoldNotes node={node} nodeLink={nodeLink} />
           <Links links={data.links} />
-          <MovingOn node={node} stages={stages} events={events} proposals={data.improvement ? data.proposals : undefined} reload={reload} />
+          <MovingOn node={node} stages={stages} events={events} reload={reload} />
           <div className="panel-part header-parts">
             <Commands node={node} />
             <Part title="Pipeline">
@@ -243,7 +196,6 @@ export const NodePage = extendable("aop.page.Node", 1, function NodePage() {
 
         <Subflow node={node} />
         <Description node={node} reload={reload} />
-        {data.improvement ? <Proposals node={node} proposals={data.proposals} reload={reload} /> : null}
         <Messages node={node} messages={messages} events={events} stages={stages} reload={reload} />
         <Details node={node} edges={data.edges} nodes={projectNodes} events={events} titleOf={titleOf} reload={reload} />
       </div>

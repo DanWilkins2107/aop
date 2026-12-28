@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "./config.js";
 import { buildPrompt } from "../runs/context.js";
 import { ConfigError } from "../shared/errors.js";
-import { allowedTarget } from "../improvements/improvements.js";
 import { getNodeRow } from "../nodes/nodes.js";
 import { aopHome } from "../shared/paths.js";
 import { addProject } from "../projects/projects.js";
@@ -68,13 +67,12 @@ describe("project_stages", () => {
     expect(found[0]).toContain('"nowhere"');
   });
 
-  it("reports a missing file, and refuses the improvements project", () => {
+  it("reports a missing file", () => {
     writeFiles(aopHome(), {
-      "config.yaml": `${CONFIG_YAML}project_stages:\n  ${h.projectId}: ./missing.yaml\n  improvements: ./own/stages.yaml\n`,
+      "config.yaml": `${CONFIG_YAML}project_stages:\n  ${h.projectId}: ./missing.yaml\n`,
     });
     const found = problems().join("\n");
     expect(found).toContain(`project_stages.${h.projectId}: ${join(aopHome(), "missing.yaml")}: file not found`);
-    expect(found).toContain("project_stages.improvements: improvements follow improvement_stages");
   });
 
   it("serves the project's process from /api/stages?project=, and the shared one without", async () => {
@@ -125,11 +123,5 @@ describe("project_stages", () => {
     expect(config.settings?.project_stages).toEqual([
       { project_id: h.projectId, stages: "./own/stages.yaml", stages_path: join(aopHome(), "own", "stages.yaml") },
     ]);
-  });
-
-  it("lets improvements change a project's prompts, but never its process file", () => {
-    const config = loadConfig();
-    expect(allowedTarget(config, join(aopHome(), "own", "prompts", "tidy.md"))).toContain("tidy.md");
-    expect(() => allowedTarget(config, join(aopHome(), "own", "stages.yaml"))).toThrow(/AOP's own config/);
   });
 });

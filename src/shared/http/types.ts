@@ -49,8 +49,5 @@ export type NodeAction =
 /** The routes under a project, as `/api/projects/:id/<action>`. */
 export type ProjectAction = "nodes" | "edges";
 
-/** The routes under an improvement, as `/api/improvements/:id/<action>`. */
-export type ImprovementAction = "proposals" | "apply";
-
 /** The routes under a run, as `/api/runs/:id/<action>`. */
 export type RunAction = "stop" | "log" | "tail";

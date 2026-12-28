@@ -6,8 +6,8 @@ import { ConfigError } from "../../../server/shared/errors.js";
 import { aopHome, configPath } from "../../../server/shared/paths.js";
 import { MCP_PORT } from "../../../shared/http/mcpPort.js";
 import { configText } from "./configText.js";
-import { configSetting, copyDefaults, usesHomeFile } from "./defaultFiles.js";
-import { expandPath, gatherSettings, InitFailure, lineReader, type Values } from "./settings.js";
+import { copyDefaults, usesHomeFile } from "./defaultFiles.js";
+import { gatherSettings, InitFailure, lineReader, type Values } from "./settings.js";
 
 /** What `aop init` reads and writes, so tests can run it with a fake terminal, PATH and home. */
 export interface InitIo {
@@ -65,20 +65,6 @@ function repoAround(path: string): string | undefined {
   }
 }
 
-/** Creates the improvements folder, unless that would write into a git repo, which is the user's to do. */
-function ensureImprovementsFolder(path: string, say: (text: string) => void): void {
-  if (existsSync(path)) {
-    if (!statSync(path).isDirectory()) throw new InitFailure(`improvements_path ${path} isn't a folder.`);
-    return;
-  }
-  const repo = repoAround(path);
-  if (repo !== undefined) {
-    throw new InitFailure(`improvements_path ${path} doesn't exist, and it's inside the git repo ${repo}, so AOP won't create it. Create it first.`);
-  }
-  mkdirSync(path, { recursive: true });
-  say(`Created ${path}`);
-}
-
 function parseInitArgs(argv: string[], usage: string): Values {
   try {
     return parseArgs({
@@ -95,7 +81,6 @@ function parseInitArgs(argv: string[], usage: string): Values {
         "create-open-from": { type: "boolean" },
         "agent-timeout-minutes": { type: "string" },
         stages: { type: "string" },
-        "improvements-path": { type: "string" },
       },
     }).values;
   } catch (error) {
@@ -139,15 +124,7 @@ function findTools(io: InitIo, say: (text: string) => void): Map<Tool, string> {
 function fillMissing(io: InitIo, home: string, say: (text: string) => void): void {
   const configFile = configPath(home);
   say(`Keeping ${configFile}. Only adding missing files.`);
-  const noImprovements = configSetting(home, "improvement_stages") === undefined;
-  copyDefaults(io.packageRoot, home, say, {
-    work: usesHomeFile(home, "stages", "stages.yaml"),
-    improvements: noImprovements || usesHomeFile(home, "improvement_stages", "improvement_stages.yaml"),
-  });
-  if (configSetting(home, "improvements_path") === undefined) ensureImprovementsFolder(join(home, "skills"), say);
-  if (noImprovements) {
-    say(`Improvements are off. To turn them on, add this line to ${configFile}:\n  improvement_stages: ./improvement_stages.yaml`);
-  }
+  if (usesHomeFile(home, "stages", "stages.yaml")) copyDefaults(io.packageRoot, home, say);
 }
 
 /** Asks for the settings, then writes the config and the default files. */
@@ -161,14 +138,12 @@ async function setUp(io: InitIo, home: string, { values, tool }: { values: Value
   }
   const { settings, createOpenFrom } = gathered;
   say("");
-  // First, because it's the one step here that can refuse, and nothing has been written yet.
-  ensureImprovementsFolder(expandPath(settings.improvements_path, home), say);
   if (createOpenFrom !== undefined) {
     mkdirSync(createOpenFrom, { recursive: true });
     say(`Created ${createOpenFrom}`);
   }
   mkdirSync(home, { recursive: true });
-  copyDefaults(io.packageRoot, home, say, { work: settings.stages === "./stages.yaml", improvements: true });
+  if (settings.stages === "./stages.yaml") copyDefaults(io.packageRoot, home, say);
   const configFile = configPath(home);
   writeFileSync(configFile, configText(settings), { flag: "wx" });
   say(`Wrote ${configFile}`);

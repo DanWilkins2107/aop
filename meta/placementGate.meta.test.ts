@@ -18,7 +18,7 @@ const LAYOUT: Layout = {
   // `main.ts` (the entry), `serve.ts` (which starts everything) and the port override tests use alone at
   // the root; a folder per concept, and the platform folders below them (shared's types a declaration file, as for mcp). No deeper.
   "src/server":
-    /^((main|serve|testMcpPortEnv)((\.\w+)?\.test)?\.ts|(nodes|stages|runs|schedule|improvements|projects|config|http|db|os|shared)\/\w+((\.\w+)?\.test)?\.ts|shared\/types\.d\.ts)$/,
+    /^((main|serve|testMcpPortEnv)((\.\w+)?\.test)?\.ts|(nodes|stages|runs|schedule|projects|config|http|db|os|shared)\/\w+((\.\w+)?\.test)?\.ts|shared\/types\.d\.ts)$/,
 };
 
 it("every file sits where its folder's layout allows", () => {

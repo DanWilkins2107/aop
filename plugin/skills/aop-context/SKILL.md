@@ -36,15 +36,6 @@ If AOP's tools aren't available, its MCP server isn't configured, so the `ask` t
 | `split_start` tool | Begin a split. Children you create are held until it finishes |
 | `split_finish` tool | End the split. Your node becomes `broken_down` and the children start |
 
-### Improvements
-An **improvement** is a node that changes how agents work: a skill or a stage prompt. It belongs to no project. You start in the improvements folder, and you never edit real files: you propose their new contents, and a human reviews the diff. The human then saves it themselves, or sends it to `raise_pr`, where an agent copies the proposals into a worktree of its own for a PR. No tool writes a proposal to its real file.
-
-| Tool | Use |
-|---|---|
-| `proposals` tool (with `show`) | List the proposals, or print one |
-| `propose` tool with `path` and `content` | Store a file's full proposed contents. `path` is the real file's absolute path. The real file is unchanged |
-| `withdraw_proposal` tool with `path` | Drop that proposal |
-
 ## Notes
 - The `next` tool, the `ask` tool and the `fail` tool end your turn. Stop working once you've used one.
 - Exiting without the `next` tool or the `ask` tool marks the node failed, so always finish with one.

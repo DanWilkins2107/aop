@@ -10,8 +10,8 @@ import { getNodeRow } from "./nodeCore.js";
 
 export type { EventView, MessageRow, NodeRow, NodeView };
 
-export { getNodeRow, graphFor, graphsOf, turnOf, type Graphs } from "./nodeCore.js";
-export { getNode, holdersOf, listNodes, startableNodes, viewsOf } from "./nodeViews.js";
+export { getNodeRow, graphFor, graphsOf, type Graphs } from "./nodeCore.js";
+export { getNode, holdersOf, listNodes, startableNodes } from "./nodeViews.js";
 export {
   answer,
   ask,
@@ -21,7 +21,6 @@ export {
   fail,
   invalidate,
   markFailed,
-  markSavedLocally,
   move,
   next,
   restore,

@@ -5,16 +5,6 @@ import type { EventView } from "../../../src/shared/events/types.js";
 import type { ExtensionView } from "../../../src/shared/extensions/types.js";
 import type { ApiErrorBody, ApiErrorCode } from "../../../src/shared/http/types.js";
 import type {
-  ApplyRequest,
-  ApplyResult,
-  ImprovementDetail,
-  ImprovementRequest,
-  ImprovementsList,
-  ImprovementView,
-  ProposalRequest,
-  ProposalView,
-} from "../../../src/shared/improvements/types.js";
-import type {
   BranchView,
   CreateNodeRequest,
   EdgeRequest,
@@ -136,23 +126,6 @@ export const api = {
     send<AgentLimitView>("PUT", apiPaths.agentLimit, { limit } satisfies AgentLimitRequest),
   stopRun: (runId: string) => send<NodeView>("POST", apiPaths.run(runId, "stop")),
   removeEdge: (edgeId: string) => send<EdgeRow>("DELETE", apiPaths.edge(edgeId)),
-
-  improvements: () => send<ImprovementsList>("GET", apiPaths.improvements),
-  improvement: (id: string) => send<ImprovementDetail>("GET", apiPaths.improvement(id)),
-  improvementStages: () => send<StagesView>("GET", apiPaths.improvementStages),
-  createImprovement: (body: string, sourceMessageId?: string) =>
-    send<ImprovementView>("POST", apiPaths.improvements, {
-      body,
-      ...(sourceMessageId !== undefined ? { source_message_id: sourceMessageId } : {}),
-    } satisfies ImprovementRequest),
-  proposals: (id: string) => send<ProposalView[]>("GET", apiPaths.improvementAction(id, "proposals")),
-  saveProposal: (id: string, path: string, content: string) =>
-    send<ProposalView>("PUT", apiPaths.improvementAction(id, "proposals"), { path, content } satisfies ProposalRequest),
-  /** Writes the proposals to their real files and finishes the improvement, if they're still the ones shown. */
-  saveLocally: (id: string, shown: ProposalView[]) =>
-    send<ApplyResult>("POST", apiPaths.improvementAction(id, "apply"), {
-      reviewed: shown.map(({ path, revision }) => ({ path, revision })),
-    } satisfies ApplyRequest),
 };
 
 /** A project's whole graph, with the stages and the project itself. The graph page and the node page both need it. */

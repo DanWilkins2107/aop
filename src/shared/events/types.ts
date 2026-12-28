@@ -45,14 +45,6 @@ export interface EventDataByKind {
   scheduled_run_skipped: { due_at: string } & ScheduleSkip;
   /** A human set the schedule, or cleared it with null. Firing counts from here. */
   schedule_changed: { cron: string | null; previous: string | null };
-  /** On the work node a message was captured from: the improvement it became. */
-  improvement_captured: { improvement_id: string; message_id: string };
-  /** On the improvement: the work node and message it was captured from. */
-  improvement_sourced: { node_id: string; message_id: string };
-  proposal_saved: { path: string };
-  proposal_withdrawn: { path: string };
-  /** The real files a human's save wrote. `skipped` and `into` are only on rows from older versions. */
-  proposals_applied: { written: string[]; skipped?: string[]; into?: string | null };
 }
 
 export type EventKind = keyof EventDataByKind;

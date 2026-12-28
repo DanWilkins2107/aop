@@ -53,8 +53,8 @@ The agents' MCP server.
 The board: the API, the database, and the loops that run agents.
 
 - `main.ts` (the entry) and `serve.ts` (which starts the API, the MCP server and the loops) at the root, with `testMcpPortEnv.ts` for the tests' port override. Nothing else.
-- A folder per concept: `nodes/`, `stages/`, `runs/`, `schedule/`, `improvements/`, `projects/`, `config/`. One level, no deeper.
+- A folder per concept: `nodes/`, `stages/`, `runs/`, `schedule/`, `projects/`, `config/`. One level, no deeper.
 - Platform folders below them: `http/` (the app, and a routes file per concept), `db/` (connection, migrations, records), `os/` (processes and the server lock), and `shared/`, what two or more folders use.
-- Folders import only downward: `http`, then `runs`, `improvements` and `schedule`, then `nodes` and `projects`, then `config` and `stages`, then `db`, `os` and `shared`. A lower folder never imports a higher one: make the call from the higher folder.
+- Folders import only downward: `http`, then `runs` and `schedule`, then `nodes` and `projects`, then `config` and `stages`, then `db`, `os` and `shared`. A lower folder never imports a higher one: make the call from the higher folder.
 - `shared/` imports nothing else of the server's.
 - `db/migrations.ts` is append-only: move it whole, never split or edit a step.

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "./config.js";
 import { aopHome, configPath, resolveConfigPath } from "../shared/paths.js";
 import { agentStartPath } from "../projects/projects.js";
@@ -73,11 +73,6 @@ describe("reading the config over the API", () => {
         stages: "./stages.yaml",
         stages_path: join(aopHome(), "stages.yaml"),
         project_stages: [],
-        improvement_stages: null,
-        improvement_stages_path: null,
-        improvements_path: "./skills",
-        improvements_dir: join(aopHome(), "skills"),
-        improvements_repo: null,
       },
     });
   });
@@ -106,17 +101,32 @@ describe("reading the config over the API", () => {
   });
 });
 
+describe("retired settings", () => {
+  it("ignores the settings improvements had before they were an extension, saying so", () => {
+    const home = makeHome({ "config.yaml": `${CONFIG_YAML}improvement_stages: ./gone.yaml\nimprovements_path: ./skills\n` });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(loadConfig(home)).not.toHaveProperty("improvement_stages");
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+        expect.stringContaining("improvement_stages is ignored"),
+        expect.stringContaining("improvements_path is ignored"),
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe("what writes files", () => {
-  it("doesn't import anything that writes files anywhere in the server, except for run logs, the server lock, applying improvements and editing the config", () => {
+  it("doesn't import anything that writes files anywhere in the server, except for run logs, the server lock and editing the config", () => {
     const READ_ONLY = new Set(["existsSync", "readdirSync", "readFileSync", "realpathSync", "statSync"]);
     const folder = join(ROOT, "src", "server");
     const files = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"));
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
       // Each writes only under AOP_HOME: the run logs, and the lock that keeps a second server off it.
-      // applyProposals writes reviewed improvements, only to paths allowedTarget accepts.
       // configFiles saves config.yaml, its process files and their prompts, edited from the UI.
-      if (["runLog.ts", "serverLock.ts", "applyProposals.ts", "configFiles.ts"].includes(basename(file))) continue;
+      if (["runLog.ts", "serverLock.ts", "configFiles.ts"].includes(basename(file))) continue;
       const source = readFileSync(join(folder, file), "utf8");
       expect(source, file).not.toMatch(/from "(node:)?fs\/promises"/);
       for (const [, names] of source.matchAll(/import \{([^}]*)\} from "(?:node:)?fs"/g)) {

@@ -29,11 +29,6 @@ const KNOWN_KINDS: Record<EventKind, true> = {
   scheduled_run: true,
   scheduled_run_skipped: true,
   schedule_changed: true,
-  improvement_captured: true,
-  improvement_sourced: true,
-  proposal_saved: true,
-  proposal_withdrawn: true,
-  proposals_applied: true,
 };
 
 /** Whether this version knows the event's kind, and so the shape of its data. */
@@ -129,8 +124,6 @@ export function describeEvent(event: EventView, titleOf: (id: string) => string)
           return `Started splitting at ${from}`;
         case "split_finish":
           return "Finished splitting";
-        case "save_locally":
-          return `Saved locally: ${from} → ${to}`;
         default:
           return unlisted(data.via, `${from} → ${to}`);
       }
@@ -168,19 +161,6 @@ export function describeEvent(event: EventView, titleOf: (id: string) => string)
     case "schedule_changed": {
       const cron = event.data.cron;
       return describeScheduleChange(typeof cron === "string" && cron !== "" ? cron : null);
-    }
-    case "improvement_captured":
-      return "Improvement captured from a message";
-    case "improvement_sourced":
-      return "Captured from a message";
-    case "proposal_saved":
-      return `Proposed a change to ${text(event.data.path)}`;
-    case "proposal_withdrawn":
-      return `Withdrew the change to ${text(event.data.path)}`;
-    case "proposals_applied": {
-      const written = Array.isArray(event.data.written) ? event.data.written.length : 0;
-      // Older versions also wrote into a checkout for a PR, and said which.
-      return `Wrote ${written} file${written === 1 ? "" : "s"}${event.data.into ? ` into ${text(event.data.into)}` : ""}`;
     }
     default:
       return unlisted(event, humanize((event as EventView).kind));

@@ -12,14 +12,6 @@ export interface ConfigView {
     stages_path: string;
     /** Projects with a process of their own, from `project_stages`. Every other project follows `stages`. */
     project_stages: ProjectStagesSetting[];
-    /** Null when improvements are off. */
-    improvement_stages: string | null;
-    improvement_stages_path: string | null;
-    improvements_path: string;
-    /** `improvements_path`, resolved. */
-    improvements_dir: string;
-    /** The git repo holding it, which Raise PR needs. */
-    improvements_repo: string | null;
   } | null;
 }
 

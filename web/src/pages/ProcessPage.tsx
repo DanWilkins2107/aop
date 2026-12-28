@@ -21,7 +21,7 @@ interface SectionProps {
   reload: () => Promise<void>;
 }
 
-function TypeList({ process, marksEntry = true }: { process: StagesView; marksEntry?: boolean }) {
+function TypeList({ process }: { process: StagesView }) {
   return (
     <ul className="process-list">
       {process.types.map((type) => (
@@ -29,7 +29,7 @@ function TypeList({ process, marksEntry = true }: { process: StagesView; marksEn
           <h2>{humanize(type.name)}</h2>
           <p className="setting-about">
             Starts at {humanize(type.start)}
-            {marksEntry && type.name === process.start ? ". New nodes enter this type" : ""}.
+            {type.name === process.start ? ". New nodes enter this type" : ""}.
           </p>
           <PipelineGraph type={type} types={process.types} />
         </li>
@@ -102,24 +102,7 @@ function ProjectProcess({ data, reload, projectId }: SectionProps & { projectId:
   );
 }
 
-function ImprovementProcess({ data, reload }: SectionProps) {
-  if (!data.improvement_process) return <p className="muted">There is no improvement pipeline to show.</p>;
-  return (
-    <section aria-label="Improvement pipeline">
-      <p className="settings-note">How improvements to your skills and stage prompts move.</p>
-      {data.improvement_notes.map((note) => (
-        <p key={note} className="banner banner-danger" role="note">
-          {note}
-        </p>
-      ))}
-      <TypeList process={data.improvement_process} marksEntry={false} />
-      <ProcessFiles files={data.files} stagesPath={data.improvement_stages_path} reload={reload} />
-    </section>
-  );
-}
-
 const GLOBAL = "";
-const IMPROVEMENTS = "view=improvements";
 const projectQuery = (id: string) => new URLSearchParams({ project: id }).toString();
 
 /** Chooses whose process to show. Each option's value is the page's query string for it. */
@@ -140,14 +123,12 @@ function ProcessPicker({ data, projectId, query, onPick }: { data: ProcessData; 
           ))}
         </optgroup>
       ) : null}
-      {data.improvement_process || query === IMPROVEMENTS ? <option value={IMPROVEMENTS}>Improvements</option> : null}
     </select>
   );
 }
 
-function ChosenProcess({ projectId, query, ...section }: SectionProps & { projectId: string | null; query: string }) {
-  if (projectId !== null) return <ProjectProcess {...section} projectId={projectId} />;
-  return query === IMPROVEMENTS ? <ImprovementProcess {...section} /> : <GlobalProcess {...section} />;
+function ChosenProcess({ projectId, ...section }: SectionProps & { projectId: string | null }) {
+  return projectId === null ? <GlobalProcess {...section} /> : <ProjectProcess {...section} projectId={projectId} />;
 }
 
 export const ProcessPage = extendable("aop.page.Process", 1, function ProcessPage() {
@@ -157,8 +138,7 @@ export const ProcessPage = extendable("aop.page.Process", 1, function ProcessPag
     return { ...view, projects, files };
   }, "process");
   const projectId = params.get("project");
-  const otherQuery = params.get("view") === "improvements" ? IMPROVEMENTS : GLOBAL;
-  const query = projectId !== null ? projectQuery(projectId) : otherQuery;
+  const query = projectId !== null ? projectQuery(projectId) : GLOBAL;
   return (
     <SubPage title="Process" error={error}>
       {data && data.problems.length > 0 ? (
@@ -167,7 +147,7 @@ export const ProcessPage = extendable("aop.page.Process", 1, function ProcessPag
       {data ? (
         <>
           <ProcessPicker data={data} projectId={projectId} query={query} onPick={(next) => setParams(next)} />
-          <ChosenProcess key={query} data={data} reload={reload} projectId={projectId} query={query} />
+          <ChosenProcess key={query} data={data} reload={reload} projectId={projectId} />
           <p className="settings-note">
             The global stages ({globalStageNames}) can be reached from any stage, so they live outside these graphs.
           </p>

@@ -1,4 +1,4 @@
-import type { ImprovementAction, NodeAction, ProjectAction, RunAction } from "./types.js";
+import type { NodeAction, ProjectAction, RunAction } from "./types.js";
 
 const one = (collection: string, id: string) => `/${collection}/${encodeURIComponent(id)}`;
 
@@ -31,8 +31,4 @@ export const apiPaths = {
   /** AOP's catalogue of extensions, and the ones installed. */
   extensions: "/extensions",
   process: "/process",
-  improvementStages: "/improvement-stages",
-  improvements: "/improvements",
-  improvement: (id: string) => one("improvements", id),
-  improvementAction: (id: string, action: ImprovementAction) => `${one("improvements", id)}/${action}`,
 } as const;

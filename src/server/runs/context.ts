@@ -1,11 +1,8 @@
 // The text agents read: what the `context` tool returns for a node, and the prompt each launched agent gets on stdin.
 
-import { allPromptFiles, type AopConfig } from "../config/config.js";
+import type { AopConfig } from "../config/config.js";
 import type { Db } from "../db/db.js";
-import { relative } from "node:path";
-import { canonicalPath, getImprovement, listProposals } from "../improvements/improvements.js";
 import { branchOfRun, getNode, graphFor, graphsOf, listLinks, listMessages, type Graphs, type NodeRow } from "../nodes/nodes.js";
-import { isWithin } from "../shared/paths.js";
 import { getProject } from "../projects/projects.js";
 
 interface Neighbour {
@@ -60,7 +57,6 @@ function section(title: string, body: string[]): string[] {
 export function nodeContext(db: Db, config: AopConfig, nodeId: string, runId?: string): string {
   const graphs = graphsOf(config);
   const node = getNode(db, graphs, nodeId);
-  const where = node.kind === "improvement" ? "none. This is an improvement to how agents work" : getProject(db, node.project_id).name;
 
   const branch = runBranch(db, graphs, node, runId);
   const moves = movingOn(node, branch);
@@ -74,7 +70,7 @@ export function nodeContext(db: Db, config: AopConfig, nodeId: string, runId?: s
     "",
     `Node: ${node.id}`,
     ...(runId !== undefined ? [`Run: ${runId} (your run ID, which every write tool takes as \`run_id\`)`] : []),
-    `Project: ${where}`,
+    `Project: ${getProject(db, node.project_id).name}`,
     `Type: ${node.type}`,
     `Stage: ${node.stage}`,
     ...(branch !== undefined
@@ -92,7 +88,6 @@ export function nodeContext(db: Db, config: AopConfig, nodeId: string, runId?: s
     ...section("Description", node.body === "" ? [] : [node.body]),
     ...section("Messages, oldest first", messages),
     ...section("Links", listLinks(db, nodeId).map((link) => `- ${link.kind}: ${link.url}`)),
-    ...(node.kind === "improvement" ? improvementSections(db, config, nodeId) : []),
     ...section("Moving on", moves),
   ]
     .join("\n")
@@ -146,44 +141,6 @@ const LOAD_SKILLS =
 /** The stage whose prompt a run on this node uses. A resumed split restarts the stage that began it. */
 function promptStage(node: NodeRow): string {
   return node.stage === "splitting" ? (node.return_stage ?? node.stage) : node.stage;
-}
-
-/** Where an improvement came from, what it may change, and what it proposes so far. */
-function improvementSections(db: Db, config: AopConfig, nodeId: string): string[] {
-  const improvement = getImprovement(db, config, nodeId);
-  const source = improvement.source;
-  // An extension's prompts are a build's copy, so a change to them goes to the extension itself.
-  const built = [...config.extensionPrompts.values()];
-  const prompts = allPromptFiles(config).filter((path) => !built.some((folder) => isWithin(path, folder)));
-  const repo = config.improvementsRepo === null ? null : canonicalPath(config.improvementsRepo);
-  /** Where a proposal's file is in that repo, which is where a PR's worktree has it. */
-  const inRepo = (path: string) => {
-    if (repo === null) return "";
-    return isWithin(path, repo) ? `; in the repo at ${relative(repo, path).replaceAll("\\", "/")}` : "; outside the repo";
-  };
-  return [
-    ...section(
-      "Source message",
-      source === null
-        ? []
-        : [
-            `From node ${source.node_id ?? "(deleted)"} "${source.node_title}"${source.project_name ? ` in project ${source.project_name}` : ""}:`,
-            source.excerpt,
-          ],
-    ),
-    ...section("What can change", [
-      `- Files inside ${config.improvementsDir}, where you start`,
-      ...prompts.map((path) => `- ${path}`),
-      "Never edit them directly: the `propose` tool stores each change for review, and only a human saves one to its real file.",
-      config.improvementsRepo === null
-        ? "That folder isn't in a git repo, so Raise PR isn't offered."
-        : `That folder is in the git repo ${config.improvementsRepo}.`,
-    ]),
-    ...section(
-      "Proposed changes",
-      listProposals(db, config, nodeId).map((p) => `- ${p.path} (${p.current === null ? "new file" : "changes the file"}, last by ${p.updated_by}${inRepo(p.path)})`),
-    ),
-  ];
 }
 
 /** For an agent carrying on its session. Its old run ID no longer works, and the node and stage prompt may have changed. */

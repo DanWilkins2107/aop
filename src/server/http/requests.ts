@@ -4,7 +4,6 @@
  */
 import { z } from "zod";
 import type { SaveConfigFileRequest } from "../../shared/config/types.js";
-import type { ApplyRequest, ImprovementRequest, ProposalRequest, WithdrawRequest } from "../../shared/improvements/types.js";
 import type { ActorRequest, CreateNodeRequest, EdgeRequest, EditNodeRequest, LinkRequest, MessageRequest } from "../../shared/nodes/types.js";
 import type { AddProjectRequest, UpdateProjectRequest } from "../../shared/projects/types.js";
 import type { AgentLimitRequest, SteerRequest } from "../../shared/runs/types.js";
@@ -75,32 +74,11 @@ export const edgeBody = bodyOf<EdgeRequest>()(
     actor: actor.default("human"),
   }),
 );
-export const improvementBody = bodyOf<ImprovementRequest>()(
-  z.strictObject({
-    body: nonBlank,
-    source_message_id: nonBlank.optional(),
-    actor: actor.default("human"),
-  }),
-);
-export const proposalBody = bodyOf<ProposalRequest>()(
-  z.strictObject({
-    path: nonBlank,
-    content: z.string().max(1_000_000, "must be at most 1,000,000 characters"),
-    actor: actor.default("human"),
-  }),
-);
-export const withdrawBody = bodyOf<WithdrawRequest>()(z.strictObject({ path: nonBlank, actor: actor.default("human") }));
 export const configFileBody = bodyOf<SaveConfigFileRequest>()(
   z.strictObject({
     path: nonBlank,
     content: z.string().max(1_000_000, "must be at most 1,000,000 characters"),
     base: z.string().nullable(),
-  }),
-);
-export const applyBody = bodyOf<ApplyRequest>()(
-  z.strictObject({
-    reviewed: z.array(z.strictObject({ path: nonBlank, revision: nonBlank })).max(10_000),
-    actor: actor.default("human"),
   }),
 );
 export const scheduleBody = bodyOf<ScheduleRequest>()(

@@ -26,11 +26,3 @@ stages: ./stages.yaml
 # settings). Each file is checked like the one above, and its prompts live in its own folder.
 # project_stages:
 #   <project id>: ./other-stages.yaml
-
-# The improvement pipeline: how changes to your skills and stage prompts are drafted, reviewed and
-# applied. Leave it out to turn improvements off.
-improvement_stages: ./improvement_stages.yaml
-
-# The folder improvements may change, along with your stage prompts. Raise PR is offered only
-# when it's inside a git repo. Never config.yaml or a stages file.
-improvements_path: ./skills

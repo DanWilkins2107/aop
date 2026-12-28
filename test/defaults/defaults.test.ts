@@ -44,15 +44,6 @@ function commandKeys(tokens: string[]): string[] {
 
 const tokensOf = (text: string) => text.replaceAll("\\|", "|").trim().split(/\s+/).slice(1);
 
-describe("the default improvement pipeline", () => {
-  it("loads with the shipped config, starting in the skills folder", () => {
-    const home = installDefaults();
-    const config = loadConfig(home);
-    expect(config.improvementGraph?.types.get("improvement")?.start).toBe("draft_change");
-    expect(config.improvementsDir).toBe(join(home, "skills"));
-  });
-});
-
 describe("shipped defaults", () => {
   it("pass the real config and stages validators", () => {
     const config = loadConfig(installDefaults());
@@ -93,8 +84,7 @@ describe("shipped defaults", () => {
 
   it("have a prompt for every agent stage and nothing else", () => {
     const config = loadConfig(installDefaults());
-    const pools = [...config.graph.stages, ...(config.improvementGraph?.stages ?? [])];
-    const agentStages = pools.filter(([, s]) => s.turn === "agent").map(([name]) => `${name}.md`);
+    const agentStages = [...config.graph.stages].filter(([, s]) => s.turn === "agent").map(([name]) => `${name}.md`);
     expect(readdirSync(join(DEFAULTS, "prompts")).sort()).toEqual(agentStages.sort());
   });
 });

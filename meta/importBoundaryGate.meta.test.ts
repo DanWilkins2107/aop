@@ -20,16 +20,13 @@ const BOUNDARIES: Boundaries = {
   "src/mcp/extensions": { folders: ["src/mcp/shared", "src/mcp/tools", "src/shared"] },
   // What's left is `server.ts`, the one file that builds the API app the tools call.
   "src/mcp": { folders: ["src/shared", "src/server"] },
-  // The server's folders import only downward: http, then runs, improvements and schedule, then nodes and
+  // The server's folders import only downward: http, then runs and schedule, then nodes and
   // projects, then config and stages, then db, os and shared.
   "src/server/http": {
-    folders: ["src/server/runs", "src/server/improvements", "src/server/schedule", "src/server/nodes", "src/server/projects", "src/server/config", "src/server/stages", "src/server/db", "src/server/shared", "src/shared"],
+    folders: ["src/server/runs", "src/server/schedule", "src/server/nodes", "src/server/projects", "src/server/config", "src/server/stages", "src/server/db", "src/server/shared", "src/shared"],
   },
   "src/server/runs": {
-    folders: ["src/server/improvements", "src/server/nodes", "src/server/projects", "src/server/config", "src/server/db", "src/server/os", "src/server/shared", "src/shared"],
-  },
-  "src/server/improvements": {
-    folders: ["src/server/nodes", "src/server/projects", "src/server/config", "src/server/db", "src/server/shared", "src/shared"],
+    folders: ["src/server/nodes", "src/server/projects", "src/server/config", "src/server/db", "src/server/os", "src/server/shared", "src/shared"],
   },
   "src/server/schedule": {
     folders: ["src/server/nodes", "src/server/projects", "src/server/config", "src/server/stages", "src/server/db", "src/server/os", "src/server/shared", "src/shared"],

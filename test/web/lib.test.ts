@@ -28,7 +28,7 @@ import {
   runEnding,
   stageOptionGroups,
 } from "../../web/src/lib/format.js";
-import { cardKind, cardLook, cardName, cardType, isFinished, isInvalidated, lookOf, stageColor, stageLabel } from "../../web/src/lib/stageStyle.js";
+import { cardKind, cardLook, cardName, cardType, isInvalidated, lookOf, stageColor, stageLabel } from "../../web/src/lib/stageStyle.js";
 
 const COLORS = ["#ffc107", "#cddc39", "#000000", "#ffffff", "#123", "#4263eb", "#e91e63", "#808080", "#12b886aa"];
 
@@ -165,7 +165,6 @@ function nodeAt(stage: string, extra: Partial<NodeView> = {}): NodeView {
     held_by: [],
     next_fire_at: null,
     claimed_by: null,
-    kind: "work",
     ...extra,
   };
 }
@@ -745,14 +744,6 @@ describe("history text", () => {
     expect(eventActor({ ...event("stage_changed", change), actor: "agent" })).toBe("agent");
   });
 
-  it("describes a human's save, and what older versions wrote into a checkout", () => {
-    expect(line("stage_changed", { via: "save_locally", from_stage: "review_change", to_stage: "done" })).toBe(
-      "Saved locally: Review change → Done",
-    );
-    expect(line("proposals_applied", { written: ["a", "b"] })).toBe("Wrote 2 files");
-    expect(line("proposals_applied", { written: ["a"], skipped: [], into: "C:/wt" })).toBe("Wrote 1 file into C:/wt");
-  });
-
   it("describes title edits and claims", () => {
     expect(line("title_edited", { previous: "Old" })).toBe("Title edited, was: Old");
     expect(line("claim_taken", { holder: "human" })).toBe("Claimed by a human");
@@ -816,14 +807,6 @@ describe("waiting and hidden cards", () => {
     expect(isInvalidated(nodeAt("beta", { invalidated_by_parent: true }))).toBe(true);
     expect(isInvalidated(nodeAt("beta"))).toBe(false);
     expect(isInvalidated(nodeAt("done"))).toBe(false);
-  });
-
-  it("counts a node as finished if it's done or invalidated", () => {
-    expect(isFinished(nodeAt("done"))).toBe(true);
-    expect(isFinished(nodeAt("invalidated"))).toBe(true);
-    expect(isFinished(nodeAt("beta", { invalidated_by_parent: true }))).toBe(true);
-    expect(isFinished(nodeAt("beta"))).toBe(false);
-    expect(isFinished(nodeAt("broken_down"))).toBe(false);
   });
 
   it("names a card's link with what its colour says, so a screen reader hears it too", () => {

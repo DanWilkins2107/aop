@@ -25,7 +25,6 @@ import type { CommandPoller } from "../schedule/commandPoller.js";
 import { ApiError, ConfigError, refused } from "../shared/errors.js";
 import { commandRoutes } from "./commandRoutes.js";
 import { type ListedRoute, mountExtensionRoutes } from "./extensionRoutes.js";
-import { improvementRoutes } from "./improvementRoutes.js";
 import { nodeRoutes } from "./nodeRoutes.js";
 import { projectRoutes } from "./projectRoutes.js";
 import { type RouteContext, runIdOf } from "./routeContext.js";
@@ -192,7 +191,7 @@ export function createApp(db: Db, options: AppOptions): Hono {
     touch: (c, notice) => touched.set(c.req.raw, notice),
     touchedProject: (projectId, nodeIds = []) => ({ project_ids: [projectId], node_ids: nodeIds }),
   };
-  for (const routes of [projectRoutes, stageRoutes, improvementRoutes, nodeRoutes, runRoutes, commandRoutes]) routes(context);
+  for (const routes of [projectRoutes, stageRoutes, nodeRoutes, runRoutes, commandRoutes]) routes(context);
   mountExtensionRoutes(app, options.extensionRoutes ?? []);
 
   if (existsSync(webDir)) serveWeb(app, webDir);

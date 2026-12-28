@@ -502,6 +502,29 @@ CREATE INDEX command_runs_node ON command_runs(node_id, command);
 ALTER TABLE runs ADD COLUMN session_id TEXT CONSTRAINT runs_session_id_uuid CHECK (session_id IS NULL OR length(session_id) = 36);
 `,
   },
+  {
+    // Improvements left AOP for an extension, so their nodes are ordinary ones and their reserved
+    // project, `improvements`, an ordinary project. What only their own tables held, each one's source
+    // message and proposed files, goes in its messages. Dropping `kind` drops the CHECKs that tied it
+    // to that project.
+    sql: `
+INSERT INTO messages (id, created_at, node_id, stage, author, body)
+  SELECT lower(hex(randomblob(16))), i.created_at, i.node_id, n.stage, 'system',
+         'Captured from a message on "' || i.source_node_title || '"' || coalesce(' (node ' || i.source_node_id || ')', '')
+           || ':' || char(10, 10) || i.source_excerpt
+    FROM improvements i JOIN nodes n ON n.id = i.node_id
+   WHERE i.source_excerpt IS NOT NULL AND i.source_node_title IS NOT NULL ORDER BY i.rowid;
+INSERT INTO messages (id, created_at, node_id, stage, author, body)
+  SELECT lower(hex(randomblob(16))), p.updated_at, p.node_id, n.stage, 'system',
+         'Proposed contents of ' || p.path || ', last changed by ' || p.updated_by || ':' || char(10, 10)
+           || '~~~~~~' || char(10) || p.content || char(10) || '~~~~~~'
+    FROM proposals p JOIN nodes n ON n.id = p.node_id ORDER BY p.rowid;
+
+DROP TABLE proposals;
+DROP TABLE improvements;
+ALTER TABLE nodes DROP COLUMN kind;
+`,
+  },
 ];
 
 export interface Migration extends Step {

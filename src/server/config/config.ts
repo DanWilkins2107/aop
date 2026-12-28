@@ -1,10 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import { z } from "zod";
 import type { ConfigView } from "../../shared/config/types.js";
-import { IMPROVEMENTS_PROJECT_ID } from "../../shared/improvements/improvementsProjectId.js";
 import { ConfigError } from "../shared/errors.js";
-import { aopHome, configPath, isWithin, repoAround, resolveConfigPath } from "../shared/paths.js";
+import { aopHome, configPath, resolveConfigPath } from "../shared/paths.js";
 import { builtExtensionPrompts, type ExtensionPrompts } from "../stages/stagePrompt.js";
 import { loadStagesFile, promptFiles, type StageGraph } from "../stages/stages.js";
 import { parseYaml, parseYamlFile } from "../shared/yamlFile.js";
@@ -21,11 +20,24 @@ const settingsSchema = z.strictObject({
   agent_timeout_minutes: z.number().positive().default(60),
   stages: z.string().min(1),
   project_stages: z.record(z.string().min(1), z.string().min(1)).optional(),
-  improvement_stages: z.string().min(1).optional(),
-  improvements_path: z.string().trim().min(1).default("./skills"),
   // Compiled in by `aop serve`, which checks them. The server never reads them.
   extensions: z.array(z.string().trim().min(1)).optional(),
 });
+
+/** Settings for improvements, which are now an extension. Ignored, so an older `config.yaml` still loads. */
+const RETIRED_SETTINGS: readonly string[] = ["improvement_stages", "improvements_path"];
+
+/** `config.yaml`'s settings, without the retired ones. */
+function parseSettings(raw: Record<string, unknown>) {
+  return settingsSchema.safeParse(Object.fromEntries(Object.entries(raw).filter(([key]) => !RETIRED_SETTINGS.includes(key))));
+}
+
+/** Says so for each retired setting `raw` still has. */
+function warnOfRetired(file: string, raw: Record<string, unknown>): void {
+  for (const key of RETIRED_SETTINGS) {
+    if (key in raw) console.warn(`${file}: ${key} is ignored, as improvements are now an extension. Remove it`);
+  }
+}
 
 type Settings = z.infer<typeof settingsSchema>;
 
@@ -37,14 +49,6 @@ export interface AopConfig extends Settings {
   graph: StageGraph;
   /** Projects with a process of their own, by project ID. Every other project follows `graph`. */
   projectStages: Map<string, LinkedStages>;
-  /** Absolute path to `improvement_stages.yaml`, or null when improvements are off. */
-  improvementStagesPath: string | null;
-  /** The improvement pipeline, or null when improvements are off. */
-  improvementGraph: StageGraph | null;
-  /** Absolute path of `improvements_path`, where improvement agents start. May not exist. */
-  improvementsDir: string;
-  /** The git repo holding `improvementsDir`, which Raise PR needs, or null. */
-  improvementsRepo: string | null;
   /** The text of `config.yaml` and each process file, by absolute path, as loaded. Null if it couldn't be read. */
   sources: Map<string, string | null>;
   /** Each prompt file's text, by absolute path, as read with the rest. */
@@ -113,10 +117,6 @@ function loadProjectStages(
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return loaded;
   for (const [projectId, setting] of Object.entries(raw)) {
     const key = `project_stages.${projectId}`;
-    if (projectId === IMPROVEMENTS_PROJECT_ID) {
-      problems.push(`${file}: ${key}: improvements follow improvement_stages, not a project's process`);
-      continue;
-    }
     if (typeof setting !== "string" || setting.length === 0) continue; // The settings schema reports it.
     const own: string[] = [];
     const stages = loadLinkedStages(home, file, key, setting, own, extensions, `${key} (${basename(resolveConfigPath(home, setting))})`);
@@ -150,7 +150,7 @@ export function configSourceProblems(source: string, file: string): string[] {
   if (!parsed.ok) return parsed.problems;
   const mapping = mappingSchema.safeParse(parsed.value);
   if (!mapping.success) return [`${file}: must be a mapping of settings`];
-  const settings = settingsSchema.safeParse(mapping.data);
+  const settings = parseSettings(mapping.data);
   return settings.success ? [] : settingsProblems(file, settings.error);
 }
 
@@ -169,8 +169,9 @@ function readConfig(home: string, extensions: ExtensionPrompts): AopConfig {
   if (!mapping.success) throw new ConfigError([`${file}: must be a mapping of settings`]);
   const raw = mapping.data;
 
+  warnOfRetired(file, raw);
   const problems: string[] = [];
-  const settings = settingsSchema.safeParse(raw);
+  const settings = parseSettings(raw);
   if (!settings.success) problems.push(...settingsProblems(file, settings.error));
 
   // Still check stages.yaml when another setting is bad, so one run reports everything.
@@ -180,19 +181,8 @@ function readConfig(home: string, extensions: ExtensionPrompts): AopConfig {
   if (stages === null) throw new ConfigError(problems);
   const projectStages = loadProjectStages(home, file, raw["project_stages"], problems, extensions);
 
-  const improvementSetting = raw["improvement_stages"];
-  const improvements =
-    typeof improvementSetting === "string" && improvementSetting.length > 0
-      ? loadLinkedStages(home, file, "improvement_stages", improvementSetting, problems, extensions, "improvement_stages.yaml")
-      : null;
-
   if (!settings.success || problems.length > 0) throw new ConfigError(problems);
 
-  const improvementsDir = resolveConfigPath(home, settings.data.improvements_path);
-  // Its agents may change what's in it, and AOP_HOME holds the config, database and logs.
-  if (isWithin(resolve(home), improvementsDir)) {
-    throw new ConfigError([`${file}: improvements_path: ${improvementsDir} can't be AOP_HOME (${home}) or a folder holding it`]);
-  }
   const config: Omit<AopConfig, "prompts"> = {
     ...settings.data,
     extensionPrompts: extensions,
@@ -200,16 +190,12 @@ function readConfig(home: string, extensions: ExtensionPrompts): AopConfig {
     openFromPath: resolveConfigPath(home, settings.data.open_from),
     graph: stages.graph,
     projectStages,
-    improvementStagesPath: improvements?.path ?? null,
-    improvementGraph: improvements?.graph ?? null,
-    improvementsDir,
-    improvementsRepo: repoAround(improvementsDir),
-    sources: new Map([[file, source], ...linkedSources([stages, ...projectStages.values(), improvements])]),
+    sources: new Map([[file, source], ...linkedSources([stages, ...projectStages.values()])]),
   };
   return { ...config, prompts: readPrompts(file, config) };
 }
 
-const linkedSources = (linked: (LinkedStages | null)[]) => linked.flatMap((one) => (one === null ? [] : [[one.path, one.source] as const]));
+const linkedSources = (linked: LinkedStages[]) => linked.map((one) => [one.path, one.source] as const);
 
 /** Each prompt file's text, read now so a run uses what was there at the start. */
 function readPrompts(file: string, config: Omit<AopConfig, "prompts">): Map<string, string> {
@@ -226,10 +212,10 @@ function readPrompts(file: string, config: Omit<AopConfig, "prompts">): Map<stri
   return prompts;
 }
 
-/** Every prompt file of every process: the shared one, each project's own and the improvement pipeline. */
-export function allPromptFiles(config: Pick<AopConfig, "graph" | "projectStages" | "improvementGraph">): string[] {
-  const graphs = [config.graph, ...[...config.projectStages.values()].map((own) => own.graph), config.improvementGraph];
-  return [...new Set(graphs.flatMap((graph) => (graph === null ? [] : promptFiles(graph))))];
+/** Every prompt file of every process: the shared one and each project's own. */
+function allPromptFiles(config: Pick<AopConfig, "graph" | "projectStages">): string[] {
+  const graphs = [config.graph, ...[...config.projectStages.values()].map((own) => own.graph)];
+  return [...new Set(graphs.flatMap(promptFiles))];
 }
 
 /** What the settings page shows: the config this server loaded when it started. */
@@ -250,11 +236,6 @@ export function describeConfig(config: AopConfig, home: string = aopHome()): Con
         stages: config.project_stages?.[project_id] ?? "",
         stages_path: own.path,
       })),
-      improvement_stages: config.improvement_stages ?? null,
-      improvement_stages_path: config.improvementStagesPath,
-      improvements_path: config.improvements_path,
-      improvements_dir: config.improvementsDir,
-      improvements_repo: config.improvementsRepo,
     },
   };
 }
