@@ -20,6 +20,8 @@ export const ROOT = resolve(import.meta.dirname, "..");
 const FAKE_AGENT = join(ROOT, "test-shared", "fixtures", "fake-agent.mjs");
 /** The same fake, under a name AOP reads as Claude Code, so it gets the stream-json flags and writes events. */
 const FAKE_CLAUDE = join(ROOT, "test-shared", "fixtures", "fake-claude.mjs");
+/** And as Codex. */
+const FAKE_CODEX = join(ROOT, "test-shared", "fixtures", "fake-codex.mjs");
 const TSX_LOADER = pathToFileURL(join(ROOT, "node_modules", "tsx", "dist", "loader.mjs")).href;
 
 /** Runs the real source through tsx, on any platform, as the `aop` command does after `npm link`. */
@@ -28,7 +30,6 @@ export function nodeArgs(script: string): string[] {
 }
 
 export const fakeCommand = `"${process.execPath}" "${FAKE_AGENT}"`;
-const fakeClaudeCommand = `"${process.execPath}" "${FAKE_CLAUDE}"`;
 
 export function fakeConfig(extra = "", command = fakeCommand): string {
   return `agent_session_command: ${JSON.stringify(command)}\nagent_timeout_minutes: 5\nstages: ./stages.yaml\n${extra}`;
@@ -101,16 +102,16 @@ const CLOSE_TIMEOUT_MS = 60_000;
 
 /**
  * A real server and orchestrator on a free port, in a throwaway AOP_HOME, launching fake agents that
- * call AOP's MCP tools. Only ever launches `fakeCommand`, or `fakeClaudeCommand` with `claude`. Call it
+ * call AOP's MCP tools. Only ever launches `fakeCommand`, or its Claude Code or Codex likeness with `claude` or `codex`. Call it
  * inside a test or `beforeEach`: it closes itself when the test finishes, pass or fail, and puts the
  * environment back even if it fails to start.
  */
 export async function world(
-  options: { config?: string; graceMs?: number; reconcileIntervalMs?: number; home?: Record<string, string>; claude?: boolean } = {},
+  options: { config?: string; graceMs?: number; reconcileIntervalMs?: number; home?: Record<string, string>; claude?: boolean; codex?: boolean } = {},
 ): Promise<World> {
   const outer = { home: process.env["AOP_HOME"], url: process.env["AOP_URL"] };
-  const fake = options.claude ? FAKE_CLAUDE : FAKE_AGENT;
-  const home = makeHome({ "config.yaml": fakeConfig(options.config, options.claude ? fakeClaudeCommand : fakeCommand), ...options.home });
+  const fake = options.claude ? FAKE_CLAUDE : options.codex ? FAKE_CODEX : FAKE_AGENT;
+  const home = makeHome({ "config.yaml": fakeConfig(options.config, `"${process.execPath}" "${fake}"`), ...options.home });
   expect(readFileSync(join(home, "config.yaml"), "utf8")).toContain(fake.replaceAll("\\", "\\\\"));
 
   // What to undo, filled in as each part starts so that a failed start is undone too. Run in reverse,

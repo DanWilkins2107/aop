@@ -2,7 +2,8 @@
 
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Db } from "../db/db.js";
-import { headlessCommand, type OutputFormat, resumeFlag, StreamJsonUsage } from "./agentOutput.js";
+import type { EventReader } from "./agentEvents.js";
+import { headlessCommand, type OutputFormat, resumeArgs } from "./agentOutput.js";
 import { recordSession, recordUsage, resumableSession } from "./runs.js";
 
 export interface AgentCommand {
@@ -16,17 +17,16 @@ export interface AgentCommand {
 export function agentCommand(db: Db, sessionCommand: string, nodeId: string, branchId: string | null): AgentCommand {
   const { command, tool, format } = headlessCommand(sessionCommand);
   const session = resumableSession(db, nodeId, branchId);
-  const flag = session === null ? null : resumeFlag(tool, session);
-  return flag === null ? { command, format, resumes: null } : { command: `${command} ${flag}`, format, resumes: session };
+  const resume = session === null ? null : resumeArgs(tool, session);
+  return resume === null ? { command, format, resumes: null } : { command: `${command} ${resume}`, format, resumes: session };
 }
 
 /**
- * Records the session and the context consumed as Claude Code reports them, so a running run shows its
- * context too. It doesn't notify the change feed: the node page polls a running run, and the run's end
+ * Records the session and the token usage as the agent tool reports them, so a running run shows
+ * them too. It doesn't notify the change feed: the node page polls a running run, and the run's end
  * notifies anyway.
  */
-export function followSession(db: Db, runId: string, child: ChildProcessWithoutNullStreams): void {
-  const output = new StreamJsonUsage();
+export function followSession(db: Db, runId: string, child: ChildProcessWithoutNullStreams, output: EventReader): void {
   const save = () => {
     try {
       if (!db.open) return;

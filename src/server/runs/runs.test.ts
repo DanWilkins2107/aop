@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { agentToolFor, HEADLESS_AGENT_FLAGS, readableLines, resumeFlag, StreamJsonUsage } from "./agentOutput.js";
+import { agentToolFor, HEADLESS_AGENT_FLAGS, readableLines, resumeArgs, StreamJsonUsage } from "./agentOutput.js";
 import { aopHome } from "../shared/paths.js";
 import { decideRunEnd, LOST_RUN_REASON, type RunEndInput, type RunEnding, type StopReason } from "./runs.js";
 import type { LogTail, RunView } from "../../shared/runs/types.js";
@@ -19,10 +19,15 @@ describe("which tool a command runs", () => {
     expect(agentToolFor('node "C:\\tools\\fake-claude.mjs"')).toBe("claude");
   });
 
+  it("reads Codex the same way", () => {
+    expect(agentToolFor("codex --approve-for-me")).toBe("codex");
+    expect(agentToolFor("npx @openai/codex")).toBe("codex");
+    expect(agentToolFor("claude --model codex")).toBe("claude");
+  });
+
   it("never from arguments or folders, and anything else gets plain -p", () => {
     expect(agentToolFor("copilot --model claude-sonnet-4")).toBe("other");
     expect(agentToolFor('node "C:\\Users\\me\\.claude\\worktrees\\x\\fake-agent.mjs"')).toBe("other");
-    expect(agentToolFor("codex")).toBe("other");
     expect(agentToolFor("")).toBe("other");
     expect(HEADLESS_AGENT_FLAGS.other).toBe("-p");
     expect(HEADLESS_AGENT_FLAGS.claude).toBe("-p --output-format stream-json --verbose");
@@ -60,9 +65,11 @@ describe("reading stream-json", () => {
     const id = "0b5c9a52-6a5c-4c39-9f0e-0d6f8f1f2a3b";
     usage.write(init(id));
     expect(usage.sessionId).toBe(id);
-    expect(resumeFlag("claude", id)).toBe(`--resume ${id}`);
-    expect(resumeFlag("claude", "x; rm -rf .")).toBeNull();
-    expect(resumeFlag("other", id)).toBeNull();
+    expect(resumeArgs("claude", id)).toBe(`--resume ${id}`);
+    expect(resumeArgs("codex", id)).toBe(`resume ${id} -`);
+    expect(resumeArgs("codex", "--last")).toBeNull();
+    expect(resumeArgs("claude", "x; rm -rf .")).toBeNull();
+    expect(resumeArgs("other", id)).toBeNull();
   });
 
   it("has nothing to say about output that isn't stream-json", () => {

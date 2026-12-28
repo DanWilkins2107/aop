@@ -2,7 +2,8 @@
 
 import type { EventDataByKind } from "../../shared/events/types.js";
 import type { RunEndReason, RunView } from "../../shared/runs/types.js";
-import type { OutputFormat, Usage } from "./agentOutput.js";
+import type { Usage } from "./agentEvents.js";
+import type { OutputFormat } from "./agentOutput.js";
 import type { Db } from "../db/db.js";
 import { refused } from "../shared/errors.js";
 import { takeAgentClaim } from "../nodes/claims.js";

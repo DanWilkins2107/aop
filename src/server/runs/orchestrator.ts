@@ -5,6 +5,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AgentLimitView, AgentProcessView, ReapResult } from "../../shared/runs/types.js";
 import { noCwdLookupEnv } from "../../shared/os/noCwdLookupEnv.js";
+import { eventReader } from "./agentOutput.js";
 import { type AgentCommand, agentCommand, followSession } from "./agentSession.js";
 import { type ChangeFeed, nodesNotice } from "../db/changes.js";
 import type { AopConfig } from "../config/config.js";
@@ -332,7 +333,8 @@ export class Orchestrator {
     // The log keeps the raw output. Reading the tail turns it into lines a person can follow.
     child.stdout.pipe(log, { end: false });
     child.stderr.pipe(log, { end: false });
-    if (agent.format === "stream-json") followSession(this.db, run.id, child);
+    const reader = eventReader(agent.format);
+    if (reader !== null) followSession(this.db, run.id, child, reader);
 
     let finished = false;
     let markExited = () => {};
