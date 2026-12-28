@@ -58,7 +58,7 @@ const wrapMarkdown = (label: string) =>
     "",
   ].join("\n");
 
-describe("overridesPlugin", { timeout: 120_000 }, () => {
+describe("overridesPlugin", { timeout: 180_000 }, () => {
   it("serves none before any extension build", () => {
     expect(overridesModule(tempDir())).toContain("const entries = [];");
   });

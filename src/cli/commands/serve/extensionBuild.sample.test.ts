@@ -44,7 +44,7 @@ async function overridesAt(path: string): Promise<Override[]> {
 
 const Base: FunctionComponent<{ error: unknown }> = ({ error }) => createElement("b", null, String(error));
 
-describe("the sample extension", { timeout: 60_000 }, () => {
+describe("the sample extension", { timeout: 180_000 }, () => {
   it("loads from config, builds, and wraps the component it overrides", async () => {
     const home = tempDir();
     writeFileSync(join(home, "config.yaml"), `stages: ./stages.yaml\nextensions:\n  - ${JSON.stringify(SAMPLE)}\n`);

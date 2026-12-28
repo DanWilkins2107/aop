@@ -1,9 +1,11 @@
 import { defineConfig } from "vitest/config";
 import { overridesPlugin } from "./web/overridesPlugin.js";
 
-/** The files that start real processes (the server, fake agents, the CLI's entry point), and so are slow. */
+/** The files that start real processes (the server, fake agents, the CLI's entry point, the TypeScript compiler), and so are slow. */
 const INTEGRATION = [
   "src/server/runs/orchestrator.test.ts",
+  "src/server/runs/orchestrator.branches.test.ts",
+  "src/server/runs/orchestrator.limit.test.ts",
   "src/server/runs/orchestrator.recovery.test.ts",
   "src/server/runs/orchestrator.resume.test.ts",
   "src/server/serve.test.ts",
@@ -19,6 +21,9 @@ const INTEGRATION = [
   "src/cli/commands/reap.test.ts",
   "src/cli/commands/release.test.ts",
   "src/cli/commands/steer.test.ts",
+  "src/cli/commands/serve/extensionBuild.test.ts",
+  "src/cli/commands/serve/extensionBuild.overrides.test.ts",
+  "src/cli/commands/serve/extensionBuild.sample.test.ts",
   "src/cli/commands/stop.test.ts",
   "src/mcp/server.test.ts",
 ];
