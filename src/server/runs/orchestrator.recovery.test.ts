@@ -1,15 +1,15 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { openDb } from "../db/db.js";
 import { isAlive, killTree, readProcessStarts, waitGone } from "../os/osProcesses.js";
-import { runServer } from "../serve.js";
 import { listProcesses, recordProcess } from "./runs.js";
 import type { NodeView } from "../../shared/nodes/types.js";
 import type { ProjectRow } from "../../shared/projects/types.js";
 import type { AgentProcessView, ReapResult } from "../../shared/runs/types.js";
 import { directives, fakeConfig, nodeArgs, pidIn, settle, toolCall, until, world, type World } from "../../../test-shared/agents.js";
 import { makeHome, makeRepo } from "../../../test-shared/harness.js";
+import { serveHere } from "../../../test-shared/serveHere.js";
 
 // Well over any one wait inside, so that on a busy machine the stuck wait fails first and says why.
 const TIMEOUT = { timeout: 300_000 };
@@ -323,41 +323,6 @@ function realServer(home: string) {
   return { child, listening, exited };
 }
 
-/**
- * Starts a server as `aop serve` does, but in this process, which has its code loaded already: a new
- * process can take over 30 seconds to load it on a busy Windows machine. Returns once it has cleared up
- * what a crash left, or refused to start. If it started, it's stopped when the test finishes.
- */
-async function serveHere(home: string): Promise<{ started: boolean; exitCode: typeof process.exitCode; errors: string }> {
-  const outerExitCode = process.exitCode;
-  vi.stubEnv("AOP_HOME", home);
-  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-  const before = new Set(process.listeners("SIGHUP"));
-  onTestFinished(async () => {
-    const stop = process.listeners("SIGHUP").find((listener) => !before.has(listener));
-    if (stop) {
-      for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) process.off(signal, stop);
-      // Exiting is the last thing a clean shutdown does.
-      await new Promise<void>((done) => {
-        vi.spyOn(process, "exit").mockImplementation((() => done()) as unknown as typeof process.exit);
-        stop("SIGHUP");
-      });
-    }
-    vi.restoreAllMocks();
-    vi.unstubAllEnvs();
-  }, 60_000);
-
-  await runServer(["--port", "0"], "");
-  const exitCode = process.exitCode;
-  process.exitCode = outerExitCode;
-  return {
-    started: log.mock.calls.flat().some((line) => String(line).startsWith("AOP listening on ")),
-    exitCode,
-    errors: error.mock.calls.flat().map(String).join("\n"),
-  };
-}
-
 describe("a real server process", () => {
   afterEach(clearStrays);
 
@@ -433,7 +398,7 @@ describe("a real server process", () => {
     expect(left.map(isAlive)).toEqual(left.map(() => true));
 
     // A crash leaves no lock behind, so this one starts.
-    expect(await serveHere(home)).toMatchObject({ started: true, errors: "" });
+    expect(await serveHere({ AOP_HOME: home })).toMatchObject({ url: expect.any(String), errors: "" });
     for (const pid of left) expect(await waitGone(pid, 30_000)).toBe(true);
     for (const { id } of [orphan, dead, late]) {
       await until("the node to fail", () => dbNode(home, id).stage === "failed");
@@ -448,8 +413,8 @@ describe("a real server process", () => {
     const node = await create(`pid ${pidFile}`, "hang");
     const pid = await agentPid(pidFile);
 
-    const second = await serveHere(home);
-    expect(second).toMatchObject({ started: false, exitCode: 1 });
+    const second = await serveHere({ AOP_HOME: home });
+    expect(second).toMatchObject({ url: undefined, exitCode: 1 });
     expect(second.errors).toContain("Another AOP server is already running");
     expect(second.errors).toContain(`process ${first.child.pid} at ${url}, MCP at http://127.0.0.1:`);
     expect(second.errors).toContain("so two can't run at once on one machine");
