@@ -1,6 +1,7 @@
 import { Link, Route, Routes } from "react-router-dom";
 import { extensions, pages } from "virtual:aop-overrides";
 import { AgentLimit } from "./components/AgentLimit.js";
+import { HomeTabs } from "./components/HomeTabs.js";
 import { RestartButton } from "./components/RestartButton.js";
 import { extensionPages } from "./extendable/extensionPages.js";
 import { useLiveStatus } from "./lib/live.js";
@@ -70,7 +71,7 @@ export function App() {
           <Route path="/p/:projectId" element={<GraphPage />} />
           <Route path="/p/:projectId/settings" element={<ProjectSettingsPage />} />
           <Route path="/n/:nodeId" element={<NodePage />} />
-          {extensionPages(pages, extensions).map(({ path, element }) => (
+          {extensionPages(pages, extensions, HomeTabs).map(({ path, element }) => (
             <Route key={path} path={path} element={element} />
           ))}
           <Route

@@ -1,6 +1,6 @@
 // Extensions import these as `@aop/web`. A declaration file, so type-checking an extension against
 // it doesn't pull AOP's own sources in.
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 /** What an override of `C` gets: `C`'s own props, plus `Original`, the layer below it. */
 export type ExtendableProps<C> = C extends ComponentType<infer P> ? P & { Original: ComponentType<P> } : never;
@@ -21,6 +21,8 @@ export interface ExtensionOverride {
 export interface ExtensionPageProps {
   /** Whether AOP was built with the extension of that name, whichever parts of AOP it adds to. */
   hasExtension: (name: string) => boolean;
+  /** The home page's tabs, for a page that is one of them, with that tab's one action. */
+  HomeTabs: ComponentType<{ action: ReactNode }>;
 }
 
 /** A page an extension adds, served at `/ext/<extension><path>`. */

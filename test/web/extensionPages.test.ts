@@ -12,13 +12,17 @@ function Item(): ReactNode {
 const Included = ({ hasExtension }: ExtensionPageProps) =>
   createElement("u", null, ["frames", "missing"].filter(hasExtension).join());
 
+const Tab = ({ HomeTabs }: ExtensionPageProps) => createElement(HomeTabs, { action: "Add" });
+
 const pages = extensionPages(
   [
     { extension: "gallery", path: "/", component: () => createElement("b", null, "front") },
     { extension: "gallery", path: "/items/:id", component: Item },
     { extension: "gallery", path: "/included", component: Included },
+    { extension: "gallery", path: "/tab", component: Tab },
   ],
   ["gallery", "frames"],
+  ({ action }) => createElement("nav", null, action),
 );
 
 const at = (url: string) =>
@@ -44,5 +48,9 @@ describe("extensionPages", () => {
 
   it("tells a page which other extensions are built in", () => {
     expect(at("/ext/gallery/included")).toBe("<u>frames</u>");
+  });
+
+  it("gives a page the home tabs", () => {
+    expect(at("/ext/gallery/tab")).toBe("<nav>Add</nav>");
   });
 });

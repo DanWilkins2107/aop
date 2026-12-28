@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/ErrorNotice.js";
 import { HomeTabs } from "../components/HomeTabs.js";
 import { AddProjectDialog } from "../components/AddProjectDialog.js";
 import { api } from "../lib/api.js";
 import { useLiveData } from "../lib/live.js";
 import { extendable } from "../extendable/extendable.js";
+import { ProjectRow } from "./projects/ProjectRow.js";
 
 export const ProjectsPage = extendable("aop.page.Projects", 1, function ProjectsPage() {
   const { data: projects, error, reload } = useLiveData(() => api.projects(), "projects");
@@ -33,15 +33,7 @@ export const ProjectsPage = extendable("aop.page.Projects", 1, function Projects
       ) : null}
       <ul className="project-list">
         {projects?.map((project) => (
-          <li key={project.id} className="project-row">
-            <Link to={`/p/${project.id}`} className="project-card">
-              <span className="project-name">{project.name}</span>
-              {project.repo_path ? <span className="project-path">{project.repo_path}</span> : null}
-            </Link>
-            <Link to={`/p/${project.id}/settings`} className="quiet-link" aria-label={`Settings for ${project.name}`}>
-              Settings
-            </Link>
-          </li>
+          <ProjectRow key={project.id} project={project} />
         ))}
       </ul>
       {adding ? <AddProjectDialog onClose={() => setAdding(false)} onDone={done} /> : null}
