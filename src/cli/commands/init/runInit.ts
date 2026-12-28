@@ -4,10 +4,10 @@ import { parseArgs } from "node:util";
 import { loadConfig } from "../../../server/config/config.js";
 import { ConfigError } from "../../../server/shared/errors.js";
 import { aopHome, configPath } from "../../../server/shared/paths.js";
-import { MCP_PORT } from "../../../shared/http/mcpPort.js";
 import { configText } from "./configText.js";
+import { connectTip, unattendedTip } from "./agentTips.js";
 import { copyDefaults, usesHomeFile } from "./defaultFiles.js";
-import { gatherSettings, InitFailure, lineReader, type Values } from "./settings.js";
+import { gatherSettings, InitFailure, lineReader, type Tool, type Values } from "./settings.js";
 
 /** What `aop init` reads and writes, so tests can run it with a fake terminal, PATH and home. */
 export interface InitIo {
@@ -26,8 +26,7 @@ export interface InitIo {
 
 const PACKAGE_ROOT = resolve(import.meta.dirname, "../../../..");
 
-const TOOLS = ["claude", "copilot"] as const;
-type Tool = (typeof TOOLS)[number];
+const TOOLS: readonly Tool[] = ["claude", "codex", "copilot"];
 
 class UsageFailure extends Error {}
 
@@ -116,7 +115,7 @@ function findTools(io: InitIo, say: (text: string) => void): Map<Tool, string> {
     if (path !== undefined) found.set(tool, path);
   }
   for (const [tool, path] of found) say(`Found ${tool}: ${path}`);
-  if (found.size === 0) say("Didn't find claude or copilot on PATH.");
+  if (found.size === 0) say("Didn't find claude, codex or copilot on PATH.");
   return found;
 }
 
@@ -161,12 +160,9 @@ function checkConfig(home: string, say: (text: string) => void): void {
   say("\nThe config is valid.");
   if (!existsSync(config.openFromPath)) say(`Note: open_from ${config.openFromPath} doesn't exist yet.`);
 
-  if (!config.agent_session_command.includes("--permission-mode")) {
-    say(
-      "\nAgents run headless, so they can't ask you to approve commands or edits. Consider Claude Code's auto mode: add `--permission-mode auto` to agent_session_command, or set permissions.defaultMode to \"auto\" in ~/.claude/settings.json.",
-    );
-  }
-  say(`\nAgents need AOP's MCP server. For Claude Code: claude mcp add --scope user --transport http aop http://127.0.0.1:${MCP_PORT}/mcp`);
+  const tip = unattendedTip(config.agent_session_command);
+  if (tip !== null) say(`\n${tip}`);
+  say(`\n${connectTip(config.agent_session_command)}`);
 }
 
 async function init(argv: string[], io: InitIo): Promise<void> {
