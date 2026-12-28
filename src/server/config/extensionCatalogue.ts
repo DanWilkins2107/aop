@@ -11,6 +11,12 @@ interface CatalogueEntry {
 
 export const EXTENSION_CATALOGUE: readonly CatalogueEntry[] = [
   {
+    id: "improvements",
+    description: "Have agents draft changes to your skills and stage prompts, and review them as diffs.",
+    repo: "https://github.com/DanWilkins2107/aop-extensions",
+    folder: "improvements",
+  },
+  {
     id: "pr-evidence",
     description: "Review agents' screenshots, recordings and prototypes on a node's page. Not safe with a sandbox yet.",
     repo: "https://github.com/DanWilkins2107/aop-extensions",
