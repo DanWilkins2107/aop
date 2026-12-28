@@ -25,6 +25,8 @@ function fakeUser(): { home: string; env: Env } {
   const home = mkdtempSync(join(aopHome(), "user-"));
   const temp = join(home, "temp");
   mkdirSync(temp);
+  // Without it, PowerShell on Windows writes its cache to the current folder, which is this repo.
+  mkdirSync(join(home, "AppData", "Local"), { recursive: true });
   return { home, env: { AOP_HOME: undefined, HOME: home, USERPROFILE: home, TEMP: temp, TMP: temp, TMPDIR: temp, AOP_PORT: "0" } };
 }
 
