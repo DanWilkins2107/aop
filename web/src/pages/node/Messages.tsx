@@ -3,16 +3,14 @@ import { useLocation } from "react-router-dom";
 import type { EventView } from "../../../../src/shared/events/types.js";
 import type { MessageRow, NodeView } from "../../../../src/shared/nodes/types.js";
 import type { StagesView } from "../../../../src/shared/stages/types.js";
-import { CaptureImprovement } from "../../components/CaptureImprovement.js";
 import { api } from "../../lib/api.js";
 import { FormError, useFormError } from "../../components/FormError.js";
-import { Markdown } from "../../components/Markdown.js";
 import { messageVisits, type StageVisit, type VisitEntry } from "../../lib/messageVisits.js";
 import { humanize, timeAgo, toTarget } from "../../lib/format.js";
 import { accentOf, stageColor } from "../../lib/stageStyle.js";
-import { branchName } from "../../lib/subflow.js";
 import { useAction } from "../../lib/useAction.js";
 import { extendable } from "../../extendable/extendable.js";
+import { Message } from "./Message.js";
 
 /** The page's one message box. While the agent is waiting on a question, what's written here is the answer. */
 function MessageBox({ node, asking, reload }: { node: NodeView; asking: boolean; reload: () => Promise<void> }) {
@@ -49,21 +47,7 @@ function MessageBox({ node, asking, reload }: { node: NodeView; asking: boolean;
 const entryId = (entry: VisitEntry) => (entry.kind === "message" ? entry.message.id : entry.id);
 
 /** One continuous visit to a stage, its entries newest first. */
-function Visit({
-  visit,
-  stages,
-  hash,
-  canCapture,
-  capturing,
-  setCapturing,
-}: {
-  visit: StageVisit;
-  stages: StagesView;
-  hash: string;
-  canCapture: boolean;
-  capturing: string | null;
-  setCapturing: (id: string | null) => void;
-}) {
+function Visit({ visit, stages, hash }: { visit: StageVisit; stages: StagesView; hash: string }) {
   return (
     <section
       className="visit"
@@ -81,43 +65,7 @@ function Visit({
           );
         }
         const { message } = entry;
-        return (
-          <article
-            key={message.id}
-            id={`m-${message.id}`}
-            className={`message message-${message.author}${`#m-${message.id}` === hash ? " message-target" : ""}`}
-          >
-            <div className="message-meta">
-              <span className="message-author">{message.command === null ? humanize(message.author) : `Command ${message.command}`}</span>
-              {message.branch !== null ? (
-                <span className="message-branch" title={`Branch ${message.branch}`}>
-                  {humanize(branchName(message.branch))}
-                </span>
-              ) : null}
-              <span className="message-context" title={message.created_at}>
-                {timeAgo(message.created_at)}
-              </span>
-              {canCapture ? (
-                <button
-                  type="button"
-                  className="btn-quiet message-capture"
-                  aria-label="Add an improvement from this message"
-                  title="Add an improvement from this message"
-                  aria-expanded={capturing === message.id}
-                  onClick={() => setCapturing(capturing === message.id ? null : message.id)}
-                >
-                  +
-                </button>
-              ) : null}
-            </div>
-            <div className="message-body">
-              <Markdown source={message.body} />
-            </div>
-            {capturing === message.id ? (
-              <CaptureImprovement key={message.id} sourceMessageId={message.id} onClose={() => setCapturing(null)} />
-            ) : null}
-          </article>
-        );
+        return <Message key={message.id} message={message} targeted={`#m-${message.id}` === hash} />;
       })}
     </section>
   );
@@ -144,12 +92,9 @@ export const Messages = extendable("aop.node.Messages", 1, function Messages({
 }) {
   const asking = node.stage === "ask_human_question";
   const visits = messageVisits(events, messages);
-  // Improvements come from project work, so an improvement's own messages have no +.
-  const canCapture = node.kind === "work";
-  const [capturing, setCapturing] = useState<string | null>(null);
   const { hash } = useLocation();
 
-  // "From:" on an improvement links here, to one message.
+  // A link to one message ends in its ID.
   const hasTarget = messages.some((m) => `#m-${m.id}` === hash);
   useEffect(() => {
     if (hasTarget) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
@@ -162,9 +107,6 @@ export const Messages = extendable("aop.node.Messages", 1, function Messages({
       visit={visit}
       stages={stages}
       hash={hash}
-      canCapture={canCapture}
-      capturing={capturing}
-      setCapturing={setCapturing}
     />
   );
 
