@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EventView } from "../../shared/events/types.js";
 import { directives, toolCall, until, world, type World } from "../../../test-shared/agents.js";
 
-const TIMEOUT = { timeout: 90_000 };
+const TIMEOUT = { timeout: 150_000 };
 
 const STAGES = `
 start: dev

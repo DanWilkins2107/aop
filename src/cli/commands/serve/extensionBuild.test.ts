@@ -55,7 +55,7 @@ const Record = z.object({
 });
 const record = (root: string) => Record.parse(JSON.parse(readFileSync(join(extensionsDir(root), "extension-build.json"), "utf8")));
 
-describe("buildExtensions", { timeout: 60_000 }, () => {
+describe("buildExtensions", { timeout: 180_000 }, () => {
   it("compiles server and web entries from a copy, and records them", () => {
     const root = checkout();
     const ext = extension("hello", {

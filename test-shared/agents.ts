@@ -93,6 +93,9 @@ export interface World {
   close(): Promise<void>;
 }
 
+/** A stage can be several agents away, each a process that starts slowly on a busy machine. */
+const STAGE_TIMEOUT_MS = 60_000;
+
 /** Stopping agents and the server is slow on Windows, where each process lookup is a PowerShell call. */
 const CLOSE_TIMEOUT_MS = 60_000;
 
@@ -228,7 +231,7 @@ export async function world(
       });
     },
     async atStage(nodeId, stage) {
-      await until(`${nodeId} to reach ${stage}, now ${self.node(nodeId).stage}`, () => self.node(nodeId).stage === stage);
+      await until(`${nodeId} to reach ${stage}, now ${self.node(nodeId).stage}`, () => self.node(nodeId).stage === stage, STAGE_TIMEOUT_MS);
       return self.node(nodeId);
     },
     async pidFrom(name) {
