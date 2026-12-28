@@ -7,6 +7,8 @@ import { ChangeFeed, EVERYTHING } from "../db/changes.js";
 import { ConfigError } from "../shared/errors.js";
 import { Restarter } from "./restarter.js";
 
+const WATCH_INTERVAL_MS = 20;
+
 describe("restarting from the UI", () => {
   let home: string;
   let prompts: Map<string, string>;
@@ -15,12 +17,16 @@ describe("restarting from the UI", () => {
   const changes = new ChangeFeed();
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     home = makeHome();
     vi.stubEnv("AOP_HOME", home);
     prompts = new Map();
     relaunch.mockReset().mockResolvedValue(undefined);
     stop.mockReset();
-    return () => vi.unstubAllEnvs();
+    return () => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    };
   });
 
   function restarter(): Restarter {
@@ -29,7 +35,7 @@ describe("restarting from the UI", () => {
       changes,
       relauncher: { extensions: () => ({ problems: [], prompts }), relaunch },
       agentLimit: () => 2,
-      watchIntervalMs: 20,
+      watchIntervalMs: WATCH_INTERVAL_MS,
     });
     made.start(stop);
     return made;
@@ -47,12 +53,14 @@ describe("restarting from the UI", () => {
     expect(made.view().changed).toEqual([stages, prompt]);
   });
 
-  it("tells open pages when a file changes", async () => {
+  it("tells open pages when a file changes", () => {
     restarter();
     const heard = vi.fn<(notice: unknown) => void>();
     const unsubscribe = changes.subscribe(heard);
     writeFileSync(join(home, "prompts", "implement.md"), "Do it better.");
-    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith(EVERYTHING));
+    expect(heard).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(WATCH_INTERVAL_MS);
+    expect(heard).toHaveBeenCalledWith(EVERYTHING);
     unsubscribe();
   });
 
@@ -61,7 +69,12 @@ describe("restarting from the UI", () => {
     expect(await made.restart()).toMatchObject({ restarting: true });
     await made.restart();
     expect(relaunch.mock.calls).toEqual([[2]]);
-    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+    vi.advanceTimersByTime(249);
+    expect(stop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(stop).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it("refuses a config that wouldn't load, and stops nothing", async () => {
