@@ -33,5 +33,5 @@
   - [ ] Write access to the project folders and worktrees the agents work in.
 - Session:
   - [ ] Passes `AOP_RUN_ID` env var through the environment.
-  - [ ] Runs headless with no approval prompts (Claude auto mode or an equivalent). A session that stops for approval ends, and its node fails.
+  - [ ] Runs headless with no approval prompts (Claude auto mode, Codex's `--approve-for-me` or an equivalent). A session that stops for approval ends, and its node fails.
 - If you need a session outside the sandbox (when you have sandboxing config set up), set `out_of_sandbox_command` and use `aop steer <node> --no-sandbox`. This will allow you to control a session.

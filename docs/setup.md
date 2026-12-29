@@ -11,7 +11,7 @@ npm run setup
 ```
 
 - This builds AOP, puts `aop` on your PATH and runs `aop init`, which creates `~/.aop` and asks for:
-  - Agent session command: what starts an agent. Defaults to `claude --permission-mode auto`. Agents run headless, so keep auto mode or an equivalent. To sandbox agents, put the sandbox in this command: see [security](security.md).
+  - Agent session command: what starts an agent. Defaults to `claude --permission-mode auto`. For Codex, use `codex --approve-for-me`: plain `codex` can only read files. Agents run headless, so keep auto mode or an equivalent. To sandbox agents, put the sandbox in this command: see [security](security.md).
   - Out of sandbox command (optional): what `aop steer <node> --no-sandbox` runs.
   - Open from: where agents start by default.
   - Agent timeout: minutes before an agent is stopped and its node fails. Defaults to 60.
@@ -28,6 +28,20 @@ npm run setup
 claude mcp add --scope user --transport http aop http://127.0.0.1:4319/mcp
 ```
 
+- In Codex:
+
+```
+codex mcp add aop --url http://127.0.0.1:4319/mcp
+```
+
+- Then, in `~/.codex/config.toml`, add the last line here so AOP's tools never wait for approval:
+
+```
+[mcp_servers.aop]
+url = "http://127.0.0.1:4319/mcp"
+default_tools_approval_mode = "approve"
+```
+
 - In other harnesses, add an HTTP MCP server at the same URL, named `aop` to match the plugin.
 
 ## Install the plugin
@@ -40,6 +54,21 @@ claude mcp add --scope user --transport http aop http://127.0.0.1:4319/mcp
 ```
 
 - Then turn on auto-update for the marketplace in `/plugin` → Marketplaces.
+- In Codex, from the AOP clone:
+
+```
+codex plugin marketplace add ./plugin
+codex plugin add aop@aop
+```
+
+- Codex doesn't share Claude Code's plugins, so install any others your agents rely on too. It can read Claude Code plugins, e.g. for [code-style](https://github.com/DanWilkins2107/code-style):
+
+```
+codex plugin marketplace add DanWilkins2107/code-style
+codex plugin add code-style@code-style
+```
+
+- Codex support hasn't been tried with the real Codex CLI yet, so start with a small node.
 
 ## Your first node
 1. Run `aop serve` in its own terminal and open http://127.0.0.1:4317.
