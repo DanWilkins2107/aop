@@ -82,6 +82,17 @@ export function releaseAgentClaim(
   if (released.changes > 0) appendEvent(db, nodeId, "system", "claim_released", { holder: "agent", via });
 }
 
+/** Gives up every agent's claim with no run behind it: left by a crash at the wrong moment, it would hold its node forever. */
+export function releaseStrandedClaims(db: Db): void {
+  const stranded = db
+    .prepare(
+      `SELECT id FROM nodes n WHERE claimed_by = 'agent'
+        AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.node_id = n.id AND r.status = 'running')`,
+    )
+    .all() as { id: string }[];
+  for (const { id } of stranded) db.transaction(() => releaseAgentClaim(db, id, "restart"))();
+}
+
 /**
  * A run a human stopped hands them the node. The node stays on its stage and isn't queued, because
  * the human's claim holds it, until they release that claim to start the stage again.
