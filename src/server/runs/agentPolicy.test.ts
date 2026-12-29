@@ -5,7 +5,7 @@ import { directives, fakeCommand, settle, until, world } from "../../../test-sha
 import { combinePolicies } from "./agentPolicy.js";
 
 const TIMEOUT = { timeout: 120_000 };
-const LAUNCH: AgentLaunch = { run_id: "r", node_id: "n", project_id: "p", stage: "implement", log_path: "/log", resumes: null };
+const LAUNCH: AgentLaunch = { run_id: "r", node_id: "n", project_id: "p", stage: "implement", log_path: "/log", resumes: null, running: [] };
 
 describe("combinePolicies", () => {
   it("merges starts, with later policies winning, until one holds", () => {
@@ -113,6 +113,20 @@ describe("an agent policy", () => {
     expect((await w.call("POST", `/nodes/${node.id}/retry`, {})).status).toBe(200);
     await w.runStarted(node.id, 2);
     expect(launches.map(({ resumes }) => resumes)).toEqual([null, null]);
+  });
+
+  it("is told which agents are running", TIMEOUT, async () => {
+    const launches: AgentLaunch[] = [];
+    const policy: AgentPolicy = {
+      start(launch) {
+        launches.push(launch);
+        return {};
+      },
+    };
+    const w = await world({ claude: true, policies: [policy] });
+    const first = await w.runStarted((await w.create(directives("hang"))).id);
+    await w.runStarted((await w.create(directives("hang"))).id);
+    expect(launches.map(({ running }) => running)).toEqual([[], [first.id]]);
   });
 
   it("fails a queued node instead of starting its agent", TIMEOUT, async () => {

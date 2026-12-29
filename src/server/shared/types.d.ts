@@ -42,6 +42,8 @@ export interface AgentLaunch {
   log_path: string;
   /** The run whose session this one would carry on, which only works with the tool and account that run had. Null for a new session. */
   resumes: string | null;
+  /** The runs whose agents are going now, including any still stopping. */
+  running: readonly string[];
 }
 
 /** How to start an agent. */

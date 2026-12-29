@@ -277,7 +277,7 @@ export class Orchestrator {
   private launch(node: NodeRow, branch?: BranchRow): void {
     const config = this.config;
     const id = newId();
-    const start: (AgentStart & Partial<AgentFailure>) | null = startFor(this.db, this.policy, id, { node, branch });
+    const start: (AgentStart & Partial<AgentFailure>) | null = startFor(this.db, this.policy, id, { node, branch, running: [...this.active.keys()] });
     if (start === null) return;
     const agent = agentCommand(this.db, start.command ?? config.agent_session_command, node.id, branch?.id ?? null);
     const { command, format, resumes } = agent;

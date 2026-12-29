@@ -43,8 +43,13 @@ export function combinePolicies(policies: readonly AgentPolicy[]): Required<Agen
 }
 
 /** Asks the policy how to start the run `id`, before it's opened. Null to leave its node queued. */
-export function startFor(db: Db, policy: AgentPolicy, id: string, on: { node: NodeRow; branch: BranchRow | undefined }): AgentStart | AgentFailure | null {
-  const { node, branch } = on;
+export function startFor(
+  db: Db,
+  policy: AgentPolicy,
+  id: string,
+  on: { node: NodeRow; branch: BranchRow | undefined; running: readonly string[] },
+): AgentStart | AgentFailure | null {
+  const { node, branch, running } = on;
   return policy.start({
     run_id: id,
     node_id: node.id,
@@ -52,5 +57,6 @@ export function startFor(db: Db, policy: AgentPolicy, id: string, on: { node: No
     stage: branch?.stage ?? node.stage,
     log_path: logPathFor(id),
     resumes: resumableRun(db, node.id, branch?.id ?? null)?.id ?? null,
+    running,
   });
 }
