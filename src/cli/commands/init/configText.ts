@@ -26,7 +26,7 @@ export function configText(settings: Settings): string {
   return `# AOP machine config, shared by all projects. Written by \`aop init\`.
 # Relative paths start from this file's folder. \`~\` is your home folder.
 
-# Required. AOP appends \`-p\` and sends the prompt on stdin.
+# Required. AOP appends the flags to run it headless and sends the prompt on stdin.
 ${comment(ABOUT.agent_session_command)}
 agent_session_command: ${yamlScalar(settings.agent_session_command)}
 

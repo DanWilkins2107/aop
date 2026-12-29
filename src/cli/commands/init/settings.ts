@@ -87,22 +87,28 @@ interface Sources {
   values: Values;
   ask: Ask | undefined;
   /** The first tool found on PATH, which picks the suggested commands. */
-  tool: "claude" | "copilot" | undefined;
+  tool: Tool | undefined;
   cwd: string;
   say: (text: string) => void;
 }
 
-/** Offered as the agent session command, unless only copilot is installed. */
-const CLAUDE_AUTO_COMMAND = "claude --permission-mode auto";
+export type Tool = "claude" | "codex" | "copilot";
+
+/** Offered as the agent session command. Claude Code's and Codex's have a model review risky actions, as nobody is there to. */
+const SUGGESTED_COMMANDS: Record<Tool, string> = {
+  claude: "claude --permission-mode auto",
+  codex: "codex --approve-for-me",
+  copilot: "copilot",
+};
 
 async function sessionCommand({ values, ask, tool, say }: Sources): Promise<string> {
   const command = values["agent-session-command"]?.trim();
   if (command === "") throw new InitFailure("--agent-session-command can't be empty.");
   if (command !== undefined) return command;
   if (!ask) throw new InitFailure("--agent-session-command is required with --yes.");
-  const suggested = tool === "copilot" ? "copilot" : CLAUDE_AUTO_COMMAND;
+  const suggested = SUGGESTED_COMMANDS[tool ?? "claude"];
   say(`\nAgent session command (required). ${ABOUT.agent_session_command}`);
-  say("Agents run headless, so they can't ask you to approve anything. Use Claude Code's auto mode, or an equivalent.");
+  say("Agents run headless, so they can't ask you to approve anything. Use Claude Code's auto mode, Codex's `--approve-for-me`, or an equivalent.");
   return (await ask(`Command [${suggested}]: `)) || suggested;
 }
 

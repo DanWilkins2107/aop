@@ -13,6 +13,7 @@ The skills are plain `SKILL.md` files in `skills/`, shared by every tool. Each t
 ## MCP server
 Agents also need AOP's MCP server, which `aop serve` runs at `http://127.0.0.1:4319/mcp`. A sandbox must allow `127.0.0.1:4319`.
 - Claude Code: `claude mcp add --scope user --transport http aop http://127.0.0.1:4319/mcp`
+- Codex: `codex mcp add aop --url http://127.0.0.1:4319/mcp`. Then add `default_tools_approval_mode = "approve"` under `[mcp_servers.aop]` in `~/.codex/config.toml`, so AOP's tools never wait for approval. Untested.
 - Copilot: add an HTTP MCP server at `http://127.0.0.1:4319/mcp`. Untested.
 
 ## Claude Code
@@ -21,6 +22,13 @@ Agents also need AOP's MCP server, which `aop serve` runs at `http://127.0.0.1:4
 /plugin install aop@aop
 ```
 Or for one session: `claude --plugin-dir /path/to/aop/plugin`.
+
+## Codex
+```
+codex plugin marketplace add /path/to/aop/plugin
+codex plugin add aop@aop
+```
+Codex reads the Claude Code manifests. Untested: this follows Codex's source, but hasn't been tried with `codex`.
 
 ## GitHub Copilot CLI
 ```

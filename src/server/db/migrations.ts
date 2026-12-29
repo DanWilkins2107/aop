@@ -525,6 +525,17 @@ DROP TABLE improvements;
 ALTER TABLE nodes DROP COLUMN kind;
 `,
   },
+  {
+    // Codex runs write JSON events of their own. A new column takes the old one's place, since a CHECK
+    // can't be changed and rebuilding `runs` would touch far more.
+    sql: `
+ALTER TABLE runs ADD COLUMN new_output_format TEXT NOT NULL DEFAULT 'text'
+  CONSTRAINT runs_output_format_known CHECK (new_output_format IN ('text', 'stream-json', 'codex-json'));
+UPDATE runs SET new_output_format = output_format;
+ALTER TABLE runs DROP COLUMN output_format;
+ALTER TABLE runs RENAME COLUMN new_output_format TO output_format;
+`,
+  },
 ];
 
 export interface Migration extends Step {

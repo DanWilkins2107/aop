@@ -2,7 +2,8 @@
 
 import type { EventDataByKind } from "../../shared/events/types.js";
 import type { RunEndReason, RunView } from "../../shared/runs/types.js";
-import type { OutputFormat, Usage } from "./agentOutput.js";
+import type { Usage } from "./agentEvents.js";
+import type { OutputFormat } from "./agentOutput.js";
 import type { Db } from "../db/db.js";
 import { refused } from "../shared/errors.js";
 import { takeAgentClaim } from "../nodes/claims.js";
@@ -35,7 +36,7 @@ export interface RunRow {
   timed_out: 0 | 1;
   /** 1 once a clean shutdown has begun stopping the run. See `markShuttingDown`. */
   shutting_down: 0 | 1;
-  /** The agent tool's own session, for `resumableSession`. Null when its output doesn't say. */
+  /** The agent tool's own session, for `resumableRun`. Null when its output doesn't say. */
   session_id: string | null;
   /** The branch the run works, inside a sub-workflow or parallel stage. Null for the node's own run. */
   branch_id: string | null;

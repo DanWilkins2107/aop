@@ -107,7 +107,7 @@ describe("aop init with flags", () => {
 
     const text = readFileSync(join(box.home, "config.yaml"), "utf8");
     expect(text.replaceAll(/\r?\n# /g, " ")).toContain(
-      "Required. AOP appends `-p` and sends the prompt on stdin. This is the session your agents are starting in. It must have AOP's MCP server (http://127.0.0.1:4319/mcp) configured. Strongly consider having this command start sessions inside a sandbox. The sandbox must allow 127.0.0.1:4319.",
+      "Required. AOP appends the flags to run it headless and sends the prompt on stdin. This is the session your agents are starting in. It must have AOP's MCP server (http://127.0.0.1:4319/mcp) configured. Strongly consider having this command start sessions inside a sandbox. The sandbox must allow 127.0.0.1:4319.",
     );
     expect(result.out).toContain("The config is valid.");
     expect(result.out).not.toContain("plugin");
@@ -299,7 +299,7 @@ describe("asking", () => {
     expect(result.code).toBe(0);
     for (const prompt of [
       "Agent session command (required). This is the session your agents are starting in. It must have AOP's MCP server (http://127.0.0.1:4319/mcp) configured. Strongly consider having this command start sessions inside a sandbox. The sandbox must allow 127.0.0.1:4319.",
-      "Agents run headless, so they can't ask you to approve anything. Use Claude Code's auto mode, or an equivalent.",
+      "Agents run headless, so they can't ask you to approve anything. Use Claude Code's auto mode, Codex's `--approve-for-me`, or an equivalent.",
       "Command [claude --permission-mode auto]: ",
       "Command, or blank to skip (e.g. claude): ",
       "Folder [~/code]: ",
@@ -329,6 +329,24 @@ describe("asking", () => {
     expect(result.out).not.toContain("Command [claude");
     expect(loadConfig(box.home).agent_session_command).toBe("copilot");
     expect(result.out).toContain("Consider Claude Code's auto mode");
+  });
+
+  it("suggests codex with automatic review, and how to connect it", async () => {
+    const box = sandbox();
+    fakeTool(box.bin, "codex");
+    const result = await init(box, ["--open-from", box.code], ["", "", "", "", ""]);
+    expect(result.code).toBe(0);
+    expect(loadConfig(box.home).agent_session_command).toBe("codex --approve-for-me");
+    expect(result.out).not.toContain("Consider");
+    expect(result.out).toContain("codex mcp add aop --url http://127.0.0.1:4319/mcp");
+    expect(result.out).not.toContain("claude mcp add");
+  });
+
+  it("says a bare codex can only read", async () => {
+    const box = sandbox();
+    const result = await init(box, ["--open-from", box.code], ["codex", "", "", "", ""]);
+    expect(result.out).toContain("Codex is read-only by default");
+    expect(result.out).not.toContain("Consider Claude Code's auto mode");
   });
 
   it("suggests claude in auto mode when no tool is found", async () => {
@@ -384,7 +402,7 @@ describe("finding tools", () => {
   it("says so when neither is found", async () => {
     const box = sandbox();
     const result = await init(box, flags(box));
-    expect(result.out).toContain("Didn't find claude or copilot on PATH.");
+    expect(result.out).toContain("Didn't find claude, codex or copilot on PATH.");
   });
 });
 
