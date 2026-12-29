@@ -107,12 +107,14 @@ export async function runServer(argv: string[], usage: string, relauncher?: Rela
     // edits to it, its process files and their prompts apply when the server next starts.
     const config = loadConfig();
     const warn = (text: string) => console.warn(text);
-    const extensionRoutes = extendRoutes(await loadServerExtensions(warn), warn);
+    const extensions = await loadServerExtensions(warn);
+    const extensionRoutes = extendRoutes(extensions, warn);
+    const policies = extensions.flatMap(({ agents }) => agents ?? []);
     // Before the database, its migrations and any agent: a second server on this AOP_HOME stops here.
     lock = acquireServerLock();
     db = openDb();
     const changes = new ChangeFeed();
-    const orchestrator = new Orchestrator(db, { config, changes, agentLimit });
+    const orchestrator = new Orchestrator(db, { config, changes, agentLimit, policies });
     const scheduler = new Scheduler(db, { config, changes });
     const commandPoller = new CommandPoller(db, { config, changes });
     const restarter = relauncher && new Restarter({ config, changes, relauncher, agentLimit: () => orchestrator.agentLimit().limit });

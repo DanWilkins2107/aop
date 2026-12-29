@@ -123,6 +123,18 @@ describe("loadServerExtensions", () => {
     ]);
   });
 
+  it("loads an entry's agent policy, and only its routes if that's malformed", async () => {
+    const dir = build({
+      policy: "export default [];\nexport const agents = { start: () => null };\n",
+      odd: "export default [];\nexport const agents = { pause: () => null };\n",
+    });
+    const { list, warn } = warnings();
+    const [policy, odd] = await loadServerExtensions(warn, dir);
+    expect(policy?.agents?.start).toBeTypeOf("function");
+    expect(odd).toEqual({ extension: "odd", layers: [] });
+    expect(list).toEqual(["odd's say in how agents run is skipped, as its agents export needs a start function."]);
+  });
+
   it("loads nothing without a build", async () => {
     expect(await loadServerExtensions(() => {}, join(home, "never-built"))).toEqual([]);
   });

@@ -2,6 +2,7 @@
 // recorded in `extension-build.json`. Each entry default-exports a list of routes to add and overrides
 // of routes already there, layered in config order like the web's `extendable`. Added routes go under
 // `/api/ext/<extension>`, so every API guard applies to them and two extensions' routes can't clash.
+// An entry can also export `agents`, its say in how agents run, which is the orchestrator's to use.
 // Its types are `@aop/server`, which is `shared/types.d.ts`; the build refuses an entry exporting anything else.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -11,12 +12,13 @@ import type { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { API_PREFIX } from "../../shared/http/apiPrefix.js";
 import { ApiError } from "../shared/errors.js";
-import type { Method, Route, RouteOverride, ServerLayers } from "../shared/types.js";
+import type { AgentPolicy, Method, Route, RouteOverride, ServerLayers } from "../shared/types.js";
 
 /** One extension's `server` entry: what it adds and overrides. */
 export interface ServerExtension {
   extension: string;
   layers: ServerLayers;
+  agents?: AgentPolicy;
 }
 
 /** A route as the server mounts it: its ID, and the extension that added it. */
@@ -127,6 +129,9 @@ function isLayer(value: unknown): value is Route | RouteOverride {
   return typeof value.id === "string";
 }
 
+const isPolicy = (value: unknown): value is AgentPolicy =>
+  isRecord(value) && typeof value.start === "function" && (value.pause === undefined || typeof value.pause === "function");
+
 /** The built extensions with a `server` entry, in config order, from `extension-build.json`. */
 function builtEntries(dir: string): { extension: string; file: string }[] {
   const record = join(dir, "extension-build.json");
@@ -141,9 +146,10 @@ function builtEntries(dir: string): { extension: string; file: string }[] {
 
 async function loadOne(extension: string, file: string, warn: Warn): Promise<ServerExtension | null> {
   let loaded: unknown;
+  let agents: unknown;
   try {
     const module: unknown = await import(pathToFileURL(file).href);
-    loaded = isRecord(module) ? module.default : undefined;
+    if (isRecord(module)) ({ default: loaded, agents } = module);
   } catch (error) {
     warn(`${extension}'s routes are skipped, as they failed to load: ${messageOf(error)}`);
     return null;
@@ -152,6 +158,9 @@ async function loadOne(extension: string, file: string, warn: Warn): Promise<Ser
     warn(`${extension}'s routes are skipped, as its server entry must default-export a list of routes and overrides.`);
     return null;
   }
+  if (agents === undefined) return { extension, layers: loaded };
+  if (isPolicy(agents)) return { extension, layers: loaded, agents };
+  warn(`${extension}'s say in how agents run is skipped, as its agents export needs a start function.`);
   return { extension, layers: loaded };
 }
 

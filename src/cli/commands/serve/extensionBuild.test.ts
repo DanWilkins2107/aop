@@ -55,6 +55,8 @@ const Record = z.object({
 });
 const record = (root: string) => Record.parse(JSON.parse(readFileSync(join(extensionsDir(root), "extension-build.json"), "utf8")));
 
+const policyEntry = (start: string) => ({ "server/index.ts": `export default [];\nexport const agents = { start: () => (${start}) };\n` });
+
 describe("buildExtensions", { timeout: 180_000 }, () => {
   it("compiles server and web entries from a copy, and records them", () => {
     const root = checkout();
@@ -184,6 +186,12 @@ describe("buildExtensions", { timeout: 180_000 }, () => {
     const problems = buildExtensions(root, [ext], () => {}).join("\n");
     expect(problems).toContain('Extension "odd"');
     expect(problems).toContain("ServerLayers");
+  });
+
+  it("compiles a server entry's agent policy, and refuses a wrong one", () => {
+    const root = checkout();
+    expect(buildExtensions(root, [extension("policy", policyEntry('{ command: "claude" }'))], () => {})).toEqual([]);
+    expect(buildExtensions(root, [extension("policy", policyEntry("{ command: 1 }"))], () => {}).join("\n")).toContain("ServerEntry");
   });
 
   it("refuses code outside the extension's folder", () => {
