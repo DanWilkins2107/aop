@@ -3,6 +3,7 @@ import { overridesPlugin } from "./web/overridesPlugin.js";
 
 /** The files that start real processes (the server, fake agents, the CLI's entry point, the TypeScript compiler), and so are slow. */
 const INTEGRATION = [
+  "src/server/runs/agentPolicy.test.ts",
   "src/server/runs/orchestrator.test.ts",
   "src/server/runs/orchestrator.branches.test.ts",
   "src/server/runs/orchestrator.limit.test.ts",
