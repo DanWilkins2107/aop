@@ -7,6 +7,7 @@ import { ChangeFeed } from "../src/server/db/changes.js";
 import { openDb, type Db } from "../src/server/db/db.js";
 import { createMcpApp, MCP_PATH } from "../src/mcp/server.js";
 import { createApp } from "../src/server/http/api.js";
+import type { AgentPolicy } from "../src/server/shared/types.js";
 import { Orchestrator } from "../src/server/runs/orchestrator.js";
 import { aopHome } from "../src/server/shared/paths.js";
 import { isAlive, killTree } from "../src/server/os/osProcesses.js";
@@ -106,7 +107,7 @@ const CLOSE_TIMEOUT_MS = 60_000;
  * environment back even if it fails to start.
  */
 export async function world(
-  options: { config?: string; graceMs?: number; reconcileIntervalMs?: number; home?: Record<string, string>; claude?: boolean } = {},
+  options: { config?: string; graceMs?: number; reconcileIntervalMs?: number; home?: Record<string, string>; claude?: boolean; policies?: AgentPolicy[] } = {},
 ): Promise<World> {
   const outer = { home: process.env["AOP_HOME"], url: process.env["AOP_URL"] };
   const fake = options.claude ? FAKE_CLAUDE : FAKE_AGENT;
@@ -152,6 +153,7 @@ export async function world(
     new Orchestrator(db, {
       config,
       changes,
+      policies: options.policies ?? [],
       graceMs: graceMs ?? options.graceMs ?? 500,
       ...(options.reconcileIntervalMs === undefined ? {} : { reconcileIntervalMs: options.reconcileIntervalMs }),
     });

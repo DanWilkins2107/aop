@@ -275,10 +275,10 @@ export function recordSession(db: Db, runId: string, sessionId: string): void {
 }
 
 /**
- * The session a new run on this node, or branch, should carry on: its last run's, if a shutdown stopped
- * that and the node hasn't changed stage since. Call it before opening the new run.
+ * The run whose session a new run on this node, or branch, should carry on: its last one, if a shutdown or
+ * a pause stopped that and the node hasn't changed stage since. Call it before opening the new run.
  */
-export function resumableSession(db: Db, nodeId: string, branchId: string | null): string | null {
+export function resumableRun(db: Db, nodeId: string, branchId: string | null): { id: string; session: string } | null {
   const last = db.prepare("SELECT * FROM runs WHERE node_id = ? AND branch_id IS ? ORDER BY rowid DESC LIMIT 1").get(nodeId, branchId) as RunRow | undefined;
   if (last?.end_reason !== "shutdown" || last.session_id === null) return null;
   const moved = db
@@ -287,7 +287,7 @@ export function resumableSession(db: Db, nodeId: string, branchId: string | null
         (SELECT max(rowid) FROM events WHERE node_id = @node AND kind = 'run_ended' AND json_extract(data, '$.run_id') = @run)`,
     )
     .get({ node: nodeId, run: last.id });
-  return moved === undefined ? last.session_id : null;
+  return moved === undefined ? { id: last.id, session: last.session_id } : null;
 }
 
 /** How a run ended, in the words the node page uses. */

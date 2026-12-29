@@ -30,3 +30,41 @@ export interface RouteOverride {
 
 /** What an extension's `server/index.ts` default-exports: routes to add, and overrides of routes already there. */
 export type ServerLayers = readonly (Route | RouteOverride)[];
+
+/** An agent about to start. */
+export interface AgentLaunch {
+  /** The new run's ID. */
+  run_id: string;
+  node_id: string;
+  project_id: string;
+  stage: string;
+  /** Where the agent's output will go, as it arrives. */
+  log_path: string;
+  /** The run whose session this one would carry on, which only works with the tool and account that run had. Null for a new session. */
+  resumes: string | null;
+}
+
+/** How to start an agent. */
+export interface AgentStart {
+  /** Replaces `agent_session_command`. AOP adds its own flags, for the tool it names. */
+  command?: string;
+  /** Environment variables to add. AOP's own win. */
+  env?: Record<string, string>;
+}
+
+/** An extension's say in how agents run. Both functions are called often, and must answer straight away. */
+export interface AgentPolicy {
+  /** How to start an agent, or null to leave its node queued and be asked again within seconds. */
+  start(launch: AgentLaunch): AgentStart | null;
+  /**
+   * Why a running agent should stop for now, or null to let it carry on. Its node goes back in the
+   * queue, and its session carries on once `start` lets it.
+   */
+  pause?(runId: string): string | null;
+}
+
+/** An extension's whole `server/index.ts`. */
+export interface ServerEntry {
+  default: ServerLayers;
+  agents?: AgentPolicy;
+}

@@ -3,7 +3,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Db } from "../db/db.js";
 import { headlessCommand, type OutputFormat, resumeFlag, StreamJsonUsage } from "./agentOutput.js";
-import { recordSession, recordUsage, resumableSession } from "./runs.js";
+import { recordSession, recordUsage, resumableRun } from "./runs.js";
 
 export interface AgentCommand {
   command: string;
@@ -15,7 +15,7 @@ export interface AgentCommand {
 /** What to run for the next agent on a node, or on one of its branches. Call it before opening the run. */
 export function agentCommand(db: Db, sessionCommand: string, nodeId: string, branchId: string | null): AgentCommand {
   const { command, tool, format } = headlessCommand(sessionCommand);
-  const session = resumableSession(db, nodeId, branchId);
+  const session = resumableRun(db, nodeId, branchId)?.session ?? null;
   const flag = session === null ? null : resumeFlag(tool, session);
   return flag === null ? { command, format, resumes: null } : { command: `${command} ${flag}`, format, resumes: session };
 }

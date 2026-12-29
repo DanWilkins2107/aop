@@ -5,12 +5,14 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AgentLimitView, AgentProcessView, ReapResult } from "../../shared/runs/types.js";
 import { noCwdLookupEnv } from "../../shared/os/noCwdLookupEnv.js";
+import { combinePolicies, startFor } from "./agentPolicy.js";
 import { type AgentCommand, agentCommand, followSession } from "./agentSession.js";
 import { type ChangeFeed, nodesNotice } from "../db/changes.js";
 import type { AopConfig } from "../config/config.js";
 import { buildPrompt } from "./context.js";
 import type { Db } from "../db/db.js";
 import { refused } from "../shared/errors.js";
+import type { AgentPolicy } from "../shared/types.js";
 import { isFolder } from "./fsUtil.js";
 import {
   getNodeRow,
@@ -39,7 +41,7 @@ import {
 } from "../os/osProcesses.js";
 import { nodeStartPath } from "../projects/projects.js";
 import { newId } from "../db/records.js";
-import { handClaimToHuman, releaseAgentClaim } from "../nodes/claims.js";
+import { handClaimToHuman, releaseAgentClaim, releaseStrandedClaims } from "../nodes/claims.js";
 import { appendToLog, closeLogWhenDrained, logPathFor, openLog } from "./runLog.js";
 import {
   agentReported,
@@ -103,6 +105,8 @@ export interface OrchestratorOptions {
   reapIntervalMs?: number;
   /** The most agents to run at once, or null for no limit. */
   agentLimit?: number | null;
+  /** Extensions' say in how agents start and when they pause, in config order. */
+  policies?: readonly AgentPolicy[];
 }
 
 /**
@@ -123,6 +127,7 @@ export class Orchestrator {
   private readonly closingProjects = new Set<string>();
   /** Clear-ups that outlive their run, which shutdown has to wait for. */
   private readonly background = new Set<Promise<unknown>>();
+  private readonly policy: Required<AgentPolicy>;
   private limit: number | null;
   private mcpUrl = "";
   private running = false;
@@ -142,6 +147,7 @@ export class Orchestrator {
     this.reconcileIntervalMs = options.reconcileIntervalMs ?? RECONCILE_INTERVAL_MS;
     this.reapIntervalMs = options.reapIntervalMs ?? REAP_INTERVAL_MS;
     this.limit = options.agentLimit ?? null;
+    this.policy = combinePolicies(options.policies ?? []);
   }
 
   /** How many agents may run at once, and how many are running and queued. Lowering it stops none: it only holds back new ones. */
@@ -166,7 +172,7 @@ export class Orchestrator {
     await this.reap();
     // Shut down while the sweep above ran, such as Ctrl+C during a slow startup: start nothing.
     if (this.shutDown) return;
-    this.releaseStrandedClaims();
+    releaseStrandedClaims(this.db);
     this.running = true;
     this.unsubscribe = this.changes.subscribeBursts(() => this.kick());
     this.timers = [
@@ -224,8 +230,18 @@ export class Orchestrator {
         // A human stopped one of the node's branches, which hands them the node. The rest stop too,
         // and every unfinished branch starts again once they let it go.
         void this.stop(active, "moved_on");
+      } else {
+        this.pauseIfTold(active, run);
       }
     }
+  }
+
+  /** A pause ends a run as a shutdown does: its node goes back in the queue, and its session carries on. */
+  private pauseIfTold(active: ActiveRun, run: RunRow): void {
+    const reason = this.policy.pause(active.id);
+    if (reason === null) return;
+    void this.stop(active, "shutdown");
+    appendToLog(run.log_path, `[aop] paused: ${reason}\n`);
   }
 
   private startGracePeriod(active: ActiveRun, run: RunRow): void {
@@ -257,7 +273,9 @@ export class Orchestrator {
   private launch(node: NodeRow, branch?: BranchRow): void {
     const config = this.config;
     const id = newId();
-    const agent = agentCommand(this.db, config.agent_session_command, node.id, branch?.id ?? null);
+    const start = startFor(this.db, this.policy, id, { node, branch });
+    if (start === null) return;
+    const agent = agentCommand(this.db, start.command ?? config.agent_session_command, node.id, branch?.id ?? null);
     const { command, format, resumes } = agent;
     let run: RunRow;
     try {
@@ -290,7 +308,7 @@ export class Orchestrator {
         // even before anything below has been recorded, leaves its whole tree findable.
         // `AOP_MCP_URL` is read only by the fake agent in tests, where the MCP port is any free one.
         // Real agents reach MCP at the fixed port their own config names.
-        env: { ...process.env, ...noCwdLookupEnv, AOP_MCP_URL: this.mcpUrl, [RUN_MARKER]: id },
+        env: { ...process.env, ...start.env, ...noCwdLookupEnv, AOP_MCP_URL: this.mcpUrl, [RUN_MARKER]: id },
         stdio: "pipe",
         windowsHide: true,
         // Its own process group, so that it can be killed along with its children. On Windows the
@@ -650,19 +668,6 @@ export class Orchestrator {
       this.db.transaction(() => this.endRun(getRun(this.db, run.id), null, { kind: "lost" }))();
     }
     if (closed) this.changes.notify();
-  }
-
-  /** An agent's claim with no run behind it, left by a crash at the wrong moment, would hold a node forever. */
-  private releaseStrandedClaims(): void {
-    const stranded = this.db
-      .prepare(
-        `SELECT id FROM nodes n WHERE claimed_by = 'agent'
-          AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.node_id = n.id AND r.status = 'running')`,
-      )
-      .all() as { id: string }[];
-    for (const { id } of stranded) {
-      this.db.transaction(() => releaseAgentClaim(this.db, id, "restart"))();
-    }
   }
 }
 

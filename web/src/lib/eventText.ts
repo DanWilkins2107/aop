@@ -41,7 +41,7 @@ const RUN_ENDINGS: Record<RunEndReason, string> = {
   failed: "it didn't finish",
   stopped: "it was stopped",
   held: "a parent was invalidated",
-  shutdown: "AOP closed",
+  shutdown: "AOP closed or paused it",
 };
 
 const SKIP_REASONS: Record<ScheduleSkip["reason"], string> = {
