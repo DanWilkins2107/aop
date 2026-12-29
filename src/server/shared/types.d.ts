@@ -52,15 +52,20 @@ export interface AgentStart {
   env?: Record<string, string>;
 }
 
+/** Moves the agent's node to `failed`, with this reason. A retry starts a new session, not the old one. */
+export interface AgentFailure {
+  fail: string;
+}
+
 /** An extension's say in how agents run. Both functions are called often, and must answer straight away. */
 export interface AgentPolicy {
-  /** How to start an agent, or null to leave its node queued and be asked again within seconds. */
-  start(launch: AgentLaunch): AgentStart | null;
+  /** How to start an agent, null to leave its node queued and be asked again within seconds, or a failure not to start it. */
+  start(launch: AgentLaunch): AgentStart | AgentFailure | null;
   /**
    * Why a running agent should stop for now, or null to let it carry on. Its node goes back in the
-   * queue, and its session carries on once `start` lets it.
+   * queue, and its session carries on once `start` lets it, unless this is a failure.
    */
-  pause?(runId: string): string | null;
+  pause?(runId: string): string | AgentFailure | null;
 }
 
 /** An extension's whole `server/index.ts`. */

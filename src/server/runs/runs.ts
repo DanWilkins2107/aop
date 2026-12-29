@@ -6,6 +6,7 @@ import type { Usage } from "./agentEvents.js";
 import type { OutputFormat } from "./agentOutput.js";
 import type { Db } from "../db/db.js";
 import { refused } from "../shared/errors.js";
+import type { AgentFailure } from "../shared/types.js";
 import { takeAgentClaim } from "../nodes/claims.js";
 import type { NodeRow } from "../nodes/nodes.js";
 import type { Identity } from "../os/osProcesses.js";
@@ -78,8 +79,8 @@ export function agentReported(run: RunRow): boolean {
   return run.left_actor === "agent" && ["next", "ask", "fail", "split_finish"].includes(run.left_via ?? "");
 }
 
-/** Why AOP stopped a run's process, if it did. */
-export type StopReason = "human" | "timeout" | "held" | "moved_on" | "shutdown" | "project_deleted";
+/** Why AOP stopped a run's process, if it did. A failure is a policy's. */
+export type StopReason = "human" | "timeout" | "held" | "moved_on" | "shutdown" | "project_deleted" | AgentFailure;
 
 /** How a run's process ended, as far as AOP knows. */
 export type RunEnding =
@@ -141,7 +142,10 @@ export function decideRunEnd({ run, ending, reported, nodeExists }: RunEndInput)
 
   if (ending.kind === "lost") return decision("failed", { kind: "mark_failed", reason: LOST_RUN_REASON });
 
-  switch (ending.stopReason) {
+  const { stopReason } = ending;
+  if (stopReason !== null && typeof stopReason === "object") return decision("failed", { kind: "mark_failed", reason: stopReason.fail });
+
+  switch (stopReason) {
     case "human":
       return decision("stopped", { kind: "hand_to_human" });
     case "held":

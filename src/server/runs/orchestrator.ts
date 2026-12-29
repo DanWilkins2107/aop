@@ -13,7 +13,7 @@ import type { AopConfig } from "../config/config.js";
 import { buildPrompt } from "./context.js";
 import type { Db } from "../db/db.js";
 import { refused } from "../shared/errors.js";
-import type { AgentPolicy } from "../shared/types.js";
+import type { AgentFailure, AgentPolicy, AgentStart } from "../shared/types.js";
 import { isFolder } from "./fsUtil.js";
 import {
   getNodeRow,
@@ -237,12 +237,13 @@ export class Orchestrator {
     }
   }
 
-  /** A pause ends a run as a shutdown does: its node goes back in the queue, and its session carries on. */
+  /** A pause ends a run as a shutdown does: its node goes back in the queue, and its session carries on. Or a policy can fail it. */
   private pauseIfTold(active: ActiveRun, run: RunRow): void {
     const reason = this.policy.pause(active.id);
     if (reason === null) return;
-    void this.stop(active, "shutdown");
-    appendToLog(run.log_path, `[aop] paused: ${reason}\n`);
+    const failed = typeof reason === "object";
+    void this.stop(active, failed ? reason : "shutdown");
+    appendToLog(run.log_path, failed ? `[aop] stopped: ${reason.fail}\n` : `[aop] paused: ${reason}\n`);
   }
 
   private startGracePeriod(active: ActiveRun, run: RunRow): void {
@@ -267,6 +268,8 @@ export class Orchestrator {
   private launchIfRoom(node: NodeRow, branch?: BranchRow): void {
     // Runs being stopped count, because their processes are still using the machine.
     if (this.limit !== null && this.active.size >= this.limit) return;
+    // Another of its branches may just have failed the node.
+    if (branch !== undefined && getNodeRow(this.db, node.id).stage !== node.stage) return;
     this.launch(node, branch);
   }
 
@@ -274,7 +277,7 @@ export class Orchestrator {
   private launch(node: NodeRow, branch?: BranchRow): void {
     const config = this.config;
     const id = newId();
-    const start = startFor(this.db, this.policy, id, { node, branch });
+    const start: (AgentStart & Partial<AgentFailure>) | null = startFor(this.db, this.policy, id, { node, branch });
     if (start === null) return;
     const agent = agentCommand(this.db, start.command ?? config.agent_session_command, node.id, branch?.id ?? null);
     const { command, format, resumes } = agent;
@@ -291,6 +294,10 @@ export class Orchestrator {
     }
 
     // From here the run is open and holds the claim, so anything that goes wrong has to close it.
+    if (start.fail !== undefined) {
+      this.failBeforeLaunch(run, start.fail);
+      return;
+    }
     let prompt: string;
     let child: ChildProcessWithoutNullStreams;
     try {

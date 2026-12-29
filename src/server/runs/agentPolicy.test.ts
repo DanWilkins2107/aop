@@ -13,6 +13,7 @@ describe("combinePolicies", () => {
     const second: AgentPolicy = { start: () => ({ env: { B: "2" } }) };
     expect(combinePolicies([first, second]).start(LAUNCH)).toEqual({ command: "claude", env: { A: "1", B: "2" } });
     expect(combinePolicies([first, { start: () => null }]).start(LAUNCH)).toBeNull();
+    expect(combinePolicies([first, { start: () => ({ fail: "full" }) }, second]).start(LAUNCH)).toEqual({ fail: "full" });
     expect(combinePolicies([]).start(LAUNCH)).toEqual({});
   });
 
@@ -85,5 +86,43 @@ describe("an agent policy", () => {
       { run_id: second.id, resumes: first.id },
     ]);
     expect(readFileSync(second.log_path, "utf8")).toContain(`--resume ${session}`);
+  });
+
+  it("fails a running agent, and a retry starts a new session", TIMEOUT, async () => {
+    const launches: AgentLaunch[] = [];
+    let full = false;
+    const policy: AgentPolicy = {
+      start(launch) {
+        launches.push(launch);
+        return {};
+      },
+      pause: () => (full ? { fail: "work is full" } : null),
+    };
+    const w = await world({ claude: true, policies: [policy], reconcileIntervalMs: 100 });
+    const node = await w.create(directives("hang"));
+    const first = await w.runStarted(node.id);
+    await until("the session to be recorded", () => w.runs(node.id)[0]?.session_id);
+
+    full = true;
+    const [ended] = await w.runsEnded(node.id);
+    expect(ended).toMatchObject({ end_reason: "failed" });
+    expect(readFileSync(first.log_path, "utf8")).toContain("[aop] stopped: work is full");
+    expect(w.node(node.id)).toMatchObject({ stage: "failed", return_stage: "implement", claimed_by: null });
+
+    full = false;
+    expect((await w.call("POST", `/nodes/${node.id}/retry`, {})).status).toBe(200);
+    await w.runStarted(node.id, 2);
+    expect(launches.map(({ resumes }) => resumes)).toEqual([null, null]);
+  });
+
+  it("fails a queued node instead of starting its agent", TIMEOUT, async () => {
+    const w = await world({ claude: true, policies: [{ start: () => ({ fail: "work is full" }) }] });
+    const node = await w.create(directives("hang"));
+    const [ended] = await w.runsEnded(node.id);
+    expect(ended).toMatchObject({ end_reason: "failed", pid: null });
+    expect(readFileSync(ended!.log_path, "utf8")).toContain("[aop] work is full");
+    expect(w.node(node.id)).toMatchObject({ stage: "failed", return_stage: "implement", claimed_by: null });
+    await settle();
+    expect(w.runs(node.id)).toHaveLength(1);
   });
 });
