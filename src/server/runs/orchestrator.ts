@@ -298,6 +298,7 @@ export class Orchestrator {
       this.failBeforeLaunch(run, start.fail);
       return;
     }
+    const reader = eventReader(format, resumes, start.env);
     let prompt: string;
     let child: ChildProcessWithoutNullStreams;
     try {
@@ -327,6 +328,7 @@ export class Orchestrator {
       this.failBeforeLaunch(run, (error as Error).message);
       return;
     }
+    followSession(this.db, run.id, child, reader);
     this.track(run, node.project_id, child, agent, prompt, config.agent_timeout_minutes);
     this.changes.notify(nodesNotice(this.db, node.id));
   }
@@ -358,8 +360,6 @@ export class Orchestrator {
     // The log keeps the raw output. Reading the tail turns it into lines a person can follow.
     child.stdout.pipe(log, { end: false });
     child.stderr.pipe(log, { end: false });
-    const reader = eventReader(agent.format);
-    if (reader !== null) followSession(this.db, run.id, child, reader);
 
     let finished = false;
     let markExited = () => {};

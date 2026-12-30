@@ -1,5 +1,6 @@
 import { basename, extname } from "node:path";
 import { clip, clippedLines, count, EventReader, isObject, type Json, parseEvent, SESSION_ID, type Usage } from "./agentEvents.js";
+import { CodexContext } from "./codexContext.js";
 import { CodexUsage, readableCodexEvent } from "./codexOutput.js";
 
 /**
@@ -116,12 +117,12 @@ export class StreamJsonUsage extends EventReader {
 }
 
 /** Reads a run's usage and session from its output, or null for output AOP can't read. */
-export function eventReader(format: OutputFormat): EventReader | null {
+export function eventReader(format: OutputFormat, resume: string | null, env?: Record<string, string>): EventReader | null {
   switch (format) {
     case "stream-json":
       return new StreamJsonUsage();
     case "codex-json":
-      return new CodexUsage();
+      return new CodexUsage(new CodexContext(env?.["CODEX_HOME"], resume));
     case "text":
       return null;
   }

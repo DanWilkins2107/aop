@@ -2,6 +2,7 @@
 
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Db } from "../db/db.js";
+import { CodexUsage } from "./codexOutput.js";
 import type { EventReader } from "./agentEvents.js";
 import { headlessCommand, type OutputFormat, resumeArgs } from "./agentOutput.js";
 import { recordSession, recordUsage, resumableRun } from "./runs.js";
@@ -26,7 +27,8 @@ export function agentCommand(db: Db, sessionCommand: string, nodeId: string, bra
  * them too. It doesn't notify the change feed: the node page polls a running run, and the run's end
  * notifies anyway.
  */
-export function followSession(db: Db, runId: string, child: ChildProcessWithoutNullStreams, output: EventReader): void {
+export function followSession(db: Db, runId: string, child: ChildProcessWithoutNullStreams, output: EventReader | null): void {
+  if (!output) return;
   const save = () => {
     try {
       if (!db.open) return;
@@ -36,6 +38,17 @@ export function followSession(db: Db, runId: string, child: ChildProcessWithoutN
       console.error(error);
     }
   };
+  if (output instanceof CodexUsage) {
+    const refresh = () => {
+      if (output.refresh()) save();
+    };
+    const timer = setInterval(refresh, 2000).unref();
+    child.once("exit", refresh);
+    child.once("close", () => {
+      clearInterval(timer);
+      refresh();
+    });
+  }
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => {
     if (output.write(chunk)) save();
