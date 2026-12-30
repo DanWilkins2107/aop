@@ -1,17 +1,28 @@
 // What `codex exec --json` writes: one event per line, for the thread, its turn and each item in it.
 
+import { CodexContext } from "./codexContext.js";
 import { clip, clippedLines, count, EventReader, isObject, type Json, type Usage } from "./agentEvents.js";
 
-/**
- * Keeps a Codex run's output tokens and thread ID. Codex reports usage once, as the turn completes, and
- * as the thread's total: a resumed run's includes the runs before it. It never says how full the context
- * is, so that stays null.
- */
+/** Exec reports thread output at completion. The session log supplies live context. */
 export class CodexUsage extends EventReader {
+  private context: number | null = null;
+
+  constructor(private readonly log = new CodexContext()) {
+    super();
+  }
+
+  refresh(): boolean {
+    if (this.sessionId === null) return false;
+    const context = this.log.read(this.sessionId);
+    if (context === null || context === this.context) return false;
+    this.context = context;
+    return true;
+  }
+
   private output: number | null = null;
 
   get usage(): Usage {
-    return { context: null, output: this.output };
+    return { context: this.context, output: this.output };
   }
 
   protected read(event: Json): boolean {
