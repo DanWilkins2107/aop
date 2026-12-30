@@ -49,21 +49,23 @@ export const settle = (ms = 1_500) => new Promise((done) => setTimeout(done, ms)
 
 /** Waits for the process ID that a fake agent's `@@pid` or `@@child` writes to a file. */
 export function pidIn(file: string): Promise<number> {
-  return until(`a process ID in ${file}`, () => {
-    try {
-      return Number(readFileSync(file, "utf8")) || null;
-    } catch {
-      return null;
-    }
-  });
+  return until(`a process ID in ${file}`, () => readPid(file));
 }
 
-export async function until<T>(what: string, check: () => T | undefined | null | false, timeoutMs = 30_000): Promise<T> {
+function readPid(file: string): number | null {
+  try {
+    return Number(readFileSync(file, "utf8")) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function until<T>(what: string | (() => string), check: () => T | undefined | null | false, timeoutMs = 30_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const value = check();
     if (value) return value;
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${typeof what === "string" ? what : what()}`);
     await new Promise((done) => setTimeout(done, 50));
   }
 }
@@ -88,6 +90,7 @@ export interface World {
   runsEnded(nodeId: string, count?: number): Promise<RunRow[]>;
   atStage(nodeId: string, stage: string): Promise<NodeView>;
   /** Records a process ID the test will check, and clear up if the code under test leaves it. */
+  pidIfReady(name: string): number | null;
   pidFrom(name: string): Promise<number>;
   /** Restarts the orchestrator and the API apps with the config read again, as restarting `aop serve` would. */
   restartOrchestrator(options?: { graceMs?: number }): Promise<void>;
@@ -237,10 +240,13 @@ export async function world(
       await until(`${nodeId} to reach ${stage}, now ${self.node(nodeId).stage}`, () => self.node(nodeId).stage === stage, STAGE_TIMEOUT_MS);
       return self.node(nodeId);
     },
-    async pidFrom(name) {
-      const pid = await pidIn(self.file(name));
-      pids.add(pid);
+    pidIfReady(name) {
+      const pid = readPid(self.file(name));
+      if (pid) pids.add(pid);
       return pid;
+    },
+    pidFrom(name) {
+      return until(`a process ID in ${self.file(name)}`, () => self.pidIfReady(name));
     },
     async restartOrchestrator({ graceMs } = {}) {
       await holder.current.shutdown();
