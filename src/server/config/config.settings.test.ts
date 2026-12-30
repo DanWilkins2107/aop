@@ -129,9 +129,16 @@ describe("what writes files", () => {
       if (["runLog.ts", "serverLock.ts", "configFiles.ts"].includes(basename(file))) continue;
       const source = readFileSync(join(folder, file), "utf8");
       expect(source, file).not.toMatch(/from "(node:)?fs\/promises"/);
+      const allowed = new Set(READ_ONLY);
+      if (file === join("runs", "codexContext.ts")) {
+        // The session log reader needs a read-only descriptor to read only the tail.
+        expect(source.match(/\bopenSync\b/g)).toHaveLength(2);
+        expect(source).toContain('const fd = openSync(this.file, "r");');
+        allowed.add("openSync").add("closeSync").add("fstatSync").add("readSync");
+      }
       for (const [, names] of source.matchAll(/import \{([^}]*)\} from "(?:node:)?fs"/g)) {
         for (const name of (names ?? "").split(",").map((n) => n.trim()).filter(Boolean)) {
-          expect(READ_ONLY.has(name), `${file} imports ${name}`).toBe(true);
+          expect(allowed.has(name), `${file} imports ${name}`).toBe(true);
         }
       }
       expect(source, file).not.toMatch(/import \* as \w+ from "(node:)?fs"/);
