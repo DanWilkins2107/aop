@@ -4,6 +4,8 @@
 # - A stage has `turn: agent` or `turn: human` and an optional `color`. Agent stages need a
 #   `prompt`, a file inside this file's folder, or `<extension>:<file>` for a file in the
 #   `prompts/` folder of an extension in config.yaml's `extensions:`.
+# - `non_blocking: true` on a stage frees the nodes that a node on it blocks, as `done` does. They stay
+#   free if it fails or asks a question there, and wait again if it moves to a stage without the flag.
 # - A human stage can have `commands`, which AOP runs on a timer while a node is on it:
 #     pr_review: { turn: human, commands: { merge_conflicts: { run: node ./commands/merge_conflicts.mjs, timeout_seconds: 60 } } }
 #   `timeout_seconds` is required: a command still running then is killed. `every_minutes` is
