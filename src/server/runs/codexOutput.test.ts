@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { directives, toolCall, until, world } from "../../../test-shared/agents.js";
 import { HEADLESS_AGENT_FLAGS, readableLines } from "./agentOutput.js";
@@ -81,6 +82,45 @@ describe("runs with Codex", () => {
     expect(w.runs(node.id)[0]).toMatchObject({ output_format: "codex-json", context_tokens: null });
     const tail = await w.call<{ lines: string[] }>("GET", `/runs/${run!.id}/tail`);
     expect(tail.body.lines).toEqual(expect.arrayContaining(["Session started", "Fixed it."]));
+  });
+
+  it("tracks fresh session counts across a restart and compaction", TIMEOUT, async () => {
+    let home = "";
+    const w = await world({ codex: true, policies: [{ start: () => ({ env: { CODEX_HOME: home } }) }] });
+    home = w.file("codex");
+    const node = await w.create(directives("hang"));
+    await w.runStarted(node.id);
+    const session = await until("the session to be recorded", () => w.runs(node.id)[0]?.session_id);
+    // The fake thread's UUIDv7 timestamp is the Unix epoch.
+    const date = new Date(0);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const dir = join(home, "sessions", String(date.getFullYear()), pad(date.getMonth() + 1), pad(date.getDate()));
+    mkdirSync(dir, { recursive: true });
+    const log = join(dir, "rollout-1970-01-01T00-00-00-" + session + ".jsonl");
+    const tokens = (input: number, total: number) => line({
+      timestamp: new Date().toISOString(),
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        info: {
+          last_token_usage: { input_tokens: input, cached_input_tokens: 600, total_tokens: input || 4200 },
+          total_token_usage: { total_tokens: total },
+        },
+      },
+    });
+    const context = () => w.runs(node.id).at(-1)?.context_tokens;
+    appendFileSync(log, tokens(12500, 70000) + "\n");
+    await until("live context including cache", () => context() === 12500);
+
+    await w.restartOrchestrator();
+    await w.runStarted(node.id, 2);
+    appendFileSync(log, tokens(12500, 70000) + "\n" + tokens(14000, 85000));
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(context()).toBeNull();
+    appendFileSync(log, "\n");
+    await until("fresh context on resume", () => context() === 14000);
+    appendFileSync(log, tokens(0, 85000) + "\n");
+    await until("compacted estimate", () => context() === 4200);
   });
 
   it("carries on its session after a restart, with the prompt still on stdin", TIMEOUT, async () => {
