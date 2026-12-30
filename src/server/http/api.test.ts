@@ -678,23 +678,23 @@ describe("blocks helper", () => {
       kind: "blocks",
     });
 
-    expect(holdersOf(h.db, held.id)).toEqual([{ id: blocker.id, stage: "write_spec", via: "blocks" }]);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toEqual([{ id: blocker.id, stage: "write_spec", via: "blocks" }]);
     expect((await h.node(held.id)).blocked_by).toEqual([blocker.id]);
-    expect(holdersOf(h.db, blocker.id)).toEqual([]);
+    expect(holdersOf(h.db, graphsOf(h.config()), blocker.id)).toEqual([]);
 
     await h.post(blocker.id, "move", { stage: "done" });
-    expect(holdersOf(h.db, held.id)).toEqual([]);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toEqual([]);
 
     await h.post(blocker.id, "move", { stage: "write_spec" });
-    expect(holdersOf(h.db, held.id)).toHaveLength(1);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toHaveLength(1);
 
     await child(blocker.id);
     await h.post(blocker.id, "move", { stage: "broken_down" });
-    expect(holdersOf(h.db, held.id)).toEqual([{ id: blocker.id, stage: "broken_down", via: "blocks" }]);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toEqual([{ id: blocker.id, stage: "broken_down", via: "blocks" }]);
 
     await h.post(blocker.id, "move", { stage: "write_spec" });
     await h.call("DELETE", `/api/edges/${edge.body.id}`);
-    expect(holdersOf(h.db, held.id)).toEqual([]);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toEqual([]);
   });
 
   it("stops holding when the blocker is invalidated, and holds again when it's restored", async () => {
@@ -702,20 +702,20 @@ describe("blocks helper", () => {
     const held = await h.create("dev");
     await h.call("POST", `/api/nodes/${blocker.id}/edges`, { target_id: held.id, kind: "blocks" });
     await h.post(blocker.id, "invalidate", { reason: "x" });
-    expect(holdersOf(h.db, held.id)).toEqual([]);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toEqual([]);
     expect((await h.node(held.id)).blocked_by).toEqual([]);
     expect(listNodes(h.db, graphsOf(h.config()), h.projectId).find((node) => node.id === held.id)?.blocked_by).toEqual([]);
     expect(startableNodes(h.db, graphsOf(loadConfig())).map((node) => node.id)).toContain(held.id);
 
     await h.post(blocker.id, "restore");
-    expect(holdersOf(h.db, held.id)).toEqual([{ id: blocker.id, stage: "write_spec", via: "blocks" }]);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toEqual([{ id: blocker.id, stage: "write_spec", via: "blocks" }]);
     expect(startableNodes(h.db, graphsOf(loadConfig())).map((node) => node.id)).not.toContain(held.id);
   });
 
   it("ignores subtask edges", async () => {
     const parent = await h.create("dev");
     const kid = await child(parent.id);
-    expect(holdersOf(h.db, kid.id)).toEqual([]);
+    expect(holdersOf(h.db, graphsOf(h.config()), kid.id)).toEqual([]);
   });
 });
 

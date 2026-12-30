@@ -163,7 +163,7 @@ describe("batched node views", () => {
           node.claimed_by === null &&
           node.run_id === null &&
           node.turn === "agent" &&
-          holdersOf(h.db, node.id).length === 0,
+          holdersOf(h.db, graphsOf(h.config()), node.id).length === 0,
       )
       .map((node) => node.id);
     const found = startableNodes(h.db, graphs).map((node) => node.id);

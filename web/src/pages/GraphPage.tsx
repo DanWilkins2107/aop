@@ -1,7 +1,6 @@
 import { Controls, MarkerType, ReactFlow, type Viewport } from "@xyflow/react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { NON_BLOCKING_STAGES } from "../../../src/shared/stages/nonBlockingStages.js";
 import { ErrorNotice } from "../components/ErrorNotice.js";
 import { NewNodeDialog } from "../components/NewNodeDialog.js";
 import { RoutedEdge, type RoutedEdgeType } from "../components/RoutedEdge.js";
@@ -104,7 +103,7 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
       return { flowNodes: [] as StageCardNode[], flowEdges: [] as RoutedEdgeType[], viewport: none };
     const { nodes, edges } = shown;
     const { positions, routes } = layout;
-    const stageOf = new Map(nodes.map((n) => [n.id, n.stage]));
+    const blockersOf = new Map(nodes.map((n) => [n.id, n.blocked_by]));
     const flowNodes: StageCardNode[] = inReadingOrder(nodes, positions).map((node) => ({
       id: node.id,
       type: "stage",
@@ -114,8 +113,8 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
       data: { node, stages: data.stages, onHide: hidden.hide },
     }));
     const flowEdges: RoutedEdgeType[] = edges.map((edge) => {
-      // A done or invalidated blocker holds nothing any more, so its edge fades.
-      const holding = !NON_BLOCKING_STAGES.includes(stageOf.get(edge.source_id) ?? "");
+      // A blocker that holds nothing any more, such as a done one, has its edge fade.
+      const holding = blockersOf.get(edge.target_id)?.includes(edge.source_id) === true;
       const stroke = edge.kind === "subtask" ? SUBTASK_STROKE : BLOCKS_STROKE;
       return {
         id: edge.id,

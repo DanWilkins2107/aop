@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { holdersOf, type EventView, type MessageRow, type NodeView } from "./nodes.js";
+import { graphsOf, holdersOf, type EventView, type MessageRow, type NodeView } from "./nodes.js";
 import { harness, STAGES_YAML, type Harness } from "../../../test-shared/harness.js";
 
 let h: Harness;
@@ -170,7 +170,7 @@ describe("externally_blocked", () => {
     await edge(blocker.id, held.id);
     await h.post(blocker.id, "block", { reason: "x" });
     expect((await h.node(held.id)).blocked_by).toEqual([blocker.id]);
-    expect(holdersOf(h.db, held.id)).toEqual([{ id: blocker.id, stage: "externally_blocked", via: "blocks" }]);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toEqual([{ id: blocker.id, stage: "externally_blocked", via: "blocks" }]);
   });
 
   it("refuses next, ask and fail, and move is the only other way out", async () => {
@@ -248,14 +248,14 @@ describe("splitting", () => {
     const b = await childOf(node.id);
     expect(await h.node(a.id)).toMatchObject({ held: true, held_by: [node.id] });
     expect(await h.node(b.id)).toMatchObject({ held: true, held_by: [node.id] });
-    expect(holdersOf(h.db, a.id)).toEqual([{ id: node.id, stage: "splitting", via: "split" }]);
+    expect(holdersOf(h.db, graphsOf(h.config()), a.id)).toEqual([{ id: node.id, stage: "splitting", via: "split" }]);
     // Being held isn't being blocked.
     expect((await h.node(a.id)).blocked_by).toEqual([]);
 
     await h.post(node.id, "split/finish");
     expect(await h.node(a.id)).toMatchObject({ held: false, held_by: [] });
     expect((await h.node(b.id)).held).toBe(false);
-    expect(holdersOf(h.db, a.id)).toEqual([]);
+    expect(holdersOf(h.db, graphsOf(h.config()), a.id)).toEqual([]);
   });
 
   it("only holds direct children, through active subtask edges", async () => {
@@ -465,7 +465,7 @@ describe("a split's blocks move to its children", () => {
     await edge(node.id, held.id);
     await h.post(node.id, "move", { stage: "broken_down" });
     expect((await h.node(held.id)).blocked_by).toEqual([node.id]);
-    expect(holdersOf(h.db, held.id)).toEqual([{ id: node.id, stage: "broken_down", via: "blocks" }]);
+    expect(holdersOf(h.db, graphsOf(h.config()), held.id)).toEqual([{ id: node.id, stage: "broken_down", via: "blocks" }]);
 
     await h.post(node.id, "move", { stage: "done" });
     expect((await h.node(held.id)).blocked_by).toEqual([]);
@@ -494,7 +494,7 @@ describe("the helper reporting what holds a node", () => {
     await edge(invalid.id, child.id, "subtask");
     await h.post(invalid.id, "invalidate", { reason: "x" });
 
-    expect(holdersOf(h.db, child.id)).toEqual(
+    expect(holdersOf(h.db, graphsOf(h.config()), child.id)).toEqual(
       expect.arrayContaining([
         { id: blocker.id, stage: "write_spec", via: "blocks" },
         { id: node.id, stage: "splitting", via: "split" },
@@ -513,9 +513,9 @@ describe("the helper reporting what holds a node", () => {
     const mid = await childOf(root.id);
     const leaf = await childOf(mid.id);
     await h.post(root.id, "invalidate", { reason: "x" });
-    expect(holdersOf(h.db, leaf.id)).toEqual([{ id: root.id, stage: "invalidated", via: "invalidated_parent" }]);
+    expect(holdersOf(h.db, graphsOf(h.config()), leaf.id)).toEqual([{ id: root.id, stage: "invalidated", via: "invalidated_parent" }]);
     await h.post(root.id, "restore");
-    expect(holdersOf(h.db, leaf.id)).toEqual([]);
+    expect(holdersOf(h.db, graphsOf(h.config()), leaf.id)).toEqual([]);
   });
 });
 

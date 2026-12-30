@@ -253,7 +253,7 @@ export function startableBranches(db: Db, graphs: Graphs): StartableBranch[] {
   for (const node of nodes) {
     const graph = graphFor(graphs, node);
     if (!stageIsLive(graph, node.type, node.stage) || !runsBranches(graph, node.type, node.stage)) continue;
-    if (holdersOf(db, node.id).length > 0 || !ensureBranches(db, graph, node)) continue;
+    if (holdersOf(db, graphs, node.id).length > 0 || !ensureBranches(db, graph, node)) continue;
     const rows = db
       .prepare(
         `SELECT * FROM branches b WHERE node_id = ? AND kind = 'stage' AND outcome IS NULL

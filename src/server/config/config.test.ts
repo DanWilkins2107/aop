@@ -319,6 +319,13 @@ types:
     expect(stagesProblems("types: {}\n").join()).toContain("stages");
   });
 
+  it("reads non_blocking on a stage of either turn, and refuses one that isn't true or false", () => {
+    const yaml = (value: string) =>
+      `start: t\nstages: { a: { turn: human, non_blocking: ${value} } }\ntypes: { t: { start: a, stages: { a: { next: {} } } } }\n`;
+    expect(stagesProblems(yaml("true"))).toEqual([]);
+    expect(stagesProblems(yaml("soon")).join()).toContain('stage "a".non_blocking');
+  });
+
   it("isn't fooled by names on Object.prototype", () => {
     const problems = stagesProblems(`${pool}\ntypes: { t: { start: constructor, stages: { a: { next: { go: toString } } } } }\n`);
     expect(problems.join("\n")).toContain('start "constructor"');

@@ -225,7 +225,7 @@ export class Orchestrator {
       } else if (run.left_via !== null) {
         if (!agentReported(run)) void this.stop(active, "moved_on");
         else this.startGracePeriod(active, run);
-      } else if (holdersOf(this.db, active.nodeId).some((holder) => holder.via === "invalidated_parent")) {
+      } else if (holdersOf(this.db, this.graphs, active.nodeId).some((holder) => holder.via === "invalidated_parent")) {
         void this.stop(active, "held");
       } else if (run.branch_id !== null && getNodeRow(this.db, active.nodeId).claimed_by === "human") {
         // A human stopped one of the node's branches, which hands them the node. The rest stop too,
@@ -546,7 +546,7 @@ export class Orchestrator {
     if (run.left_at !== null && Date.now() - new Date(run.left_at).getTime() >= this.graceMs) {
       return { why: "its node moved on", stop: "moved_on" };
     }
-    if (holdersOf(this.db, run.node_id).some((holder) => holder.via === "invalidated_parent")) {
+    if (holdersOf(this.db, this.graphs, run.node_id).some((holder) => holder.via === "invalidated_parent")) {
       // Held, not stopped: restoring the parent lets the node carry on.
       return { why: "its node is invalidated by a parent", stop: "held" };
     }

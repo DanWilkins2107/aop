@@ -8,6 +8,8 @@ import { type ExtensionPrompts, stagePrompt } from "./stagePrompt.js";
 export interface StageDef {
   turn: Turn;
   color?: string;
+  /** A node on the stage no longer holds the nodes it blocks. */
+  nonBlocking?: boolean;
   /** Absolute path. Present on agent stages. */
   prompt?: string;
   /** Run on a timer while a node is on the stage. Only human stages have any. */
@@ -21,6 +23,7 @@ const stageSchema = z.strictObject({
     .string()
     .regex(/^#[0-9a-fA-F]{3,8}$/, 'must be a hex colour such as "#5c7cfa"')
     .optional(),
+  non_blocking: z.boolean().optional(),
   commands: commandsSchema.optional(),
 });
 
@@ -43,9 +46,10 @@ export function parseStage(
   const stage = stageSchema.safeParse(raw);
   if (!stage.success) return { def: null, problems: zodProblems(label, stage.error) };
 
-  const { turn, color, prompt: setting, commands } = stage.data;
+  const { turn, color, non_blocking: nonBlocking, prompt: setting, commands } = stage.data;
   const def: StageDef = { turn };
   if (color !== undefined) def.color = color;
+  if (nonBlocking !== undefined) def.nonBlocking = nonBlocking;
   if (turn === "human") {
     if (commands !== undefined) def.commands = stageCommands(commands, baseDir);
     return { def, problems: [] };

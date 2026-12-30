@@ -198,7 +198,7 @@ export class Scheduler {
     // The type no longer lists scheduled, so the node is flagged for a human and doesn't fire.
     if (outcomes === undefined) return null;
 
-    const holders = holdersOf(this.db, node.id);
+    const holders = holdersOf(this.db, this.graphs, node.id);
     if (holders.length > 0) return skip({ reason: holders[0]!.via, holder_id: holders[0]!.id });
 
     const previous = this.db

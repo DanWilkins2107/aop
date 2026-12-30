@@ -4,8 +4,8 @@
 import { nextFireAt } from "../shared/cron.js";
 import type { Db } from "../db/db.js";
 import type { HolderVia, NodeRow, NodeView } from "../../shared/nodes/types.js";
-import { NON_BLOCKING_STAGES } from "../../shared/stages/nonBlockingStages.js";
-import { runsBranches } from "../stages/stages.js";
+import type { BuiltInStage } from "../../shared/stages/types.js";
+import { runsBranches, type StageGraph } from "../stages/stages.js";
 import { availableOutcomes, getNodeRow, graphFor, stageIsLive, turnOf, type Graphs } from "./nodeCore.js";
 
 /** Invalidated ancestors of a node. Derived at read time; being invalidated by a parent is never stored. */
@@ -33,30 +33,54 @@ export interface Holder {
 }
 
 /**
+ * A blocker at one of these holds nothing, so its `blocks` edges stop counting. A `broken_down` one
+ * isn't here: it only has blocks left if a human moved it there.
+ */
+const NON_BLOCKING_STAGES: readonly string[] = ["done", "invalidated"] as const satisfies readonly BuiltInStage[];
+
+/** What `externally_blocked` can cover that itself covers another stage. */
+const PAUSED_STAGES: readonly (string | null)[] = ["ask_human_question", "failed"] as const satisfies readonly BuiltInStage[];
+
+/**
+ * SQL for the stage node `n` is working through: its own, or while it waits on a question, a failure
+ * or an external block, the one it goes back to. `workStagesOf` is the same rule for many nodes.
+ */
+const WORK_STAGE = `coalesce(CASE
+  WHEN n.stage = 'externally_blocked' AND n.return_stage IN ('ask_human_question', 'failed') THEN
+    (SELECT json_extract(ev.data, '$.from_return_stage') FROM events ev
+      WHERE ev.node_id = n.id AND ev.kind = 'stage_changed' AND json_extract(ev.data, '$.via') = 'block'
+      ORDER BY ev.rowid DESC LIMIT 1)
+  WHEN n.stage IN ('ask_human_question', 'failed', 'externally_blocked') THEN n.return_stage
+END, n.stage)`;
+
+/** The stages `stages.yaml` marks `non_blocking`. */
+function flaggedStages(graph: StageGraph): string[] {
+  return [...graph.stages].flatMap(([name, def]) => (def.nonBlocking === true ? [name] : []));
+}
+
+/**
  * Everything stopping an agent starting on this node. Empty means nothing is.
  *
- * - `blocks`: a blocker that isn't at one of `NON_BLOCKING_STAGES` (`done` or `invalidated`).
- * - `split`: a parent part-way through a split. That includes one waiting on a human: its
- *   `return_stage` is `splitting`, or it's externally blocked from a question or failure that was.
+ * - `blocks`: a blocker, unless it's at one of `NON_BLOCKING_STAGES` (`done` or `invalidated`) or
+ *   working through a `non_blocking` stage. A question or failure there doesn't hold again.
+ * - `split`: a parent part-way through a split. That includes one waiting on a human.
  * - `invalidated_parent`: an invalidated ancestor, through `subtask` edges.
  */
-export function holdersOf(db: Db, nodeId: string): Holder[] {
+export function holdersOf(db: Db, graphs: Graphs, nodeId: string): Holder[] {
+  // An edge never leaves its project, so the node's blockers follow the same process.
+  const flagged = flaggedStages(graphFor(graphs, getNodeRow(db, nodeId)));
   const rows = db
     .prepare(
       `SELECT n.id, n.stage, 'blocks' AS via FROM edges e JOIN nodes n ON n.id = e.source_id
         WHERE e.target_id = @id AND e.kind = 'blocks' AND e.removed_at IS NULL
           AND n.stage NOT IN (SELECT value FROM json_each(@nonBlocking))
+          AND ${WORK_STAGE} NOT IN (SELECT value FROM json_each(@flagged))
        UNION ALL
        SELECT n.id, n.stage, 'split' AS via FROM edges e JOIN nodes n ON n.id = e.source_id
         WHERE e.target_id = @id AND e.kind = 'subtask' AND e.removed_at IS NULL
-          AND (n.stage = 'splitting' OR n.return_stage = 'splitting'
-            OR (n.stage = 'externally_blocked' AND n.return_stage IN ('ask_human_question', 'failed')
-              AND (SELECT json_extract(ev.data, '$.from_return_stage') FROM events ev
-                    WHERE ev.node_id = n.id AND ev.kind = 'stage_changed'
-                      AND json_extract(ev.data, '$.via') = 'block'
-                    ORDER BY ev.rowid DESC LIMIT 1) = 'splitting'))`,
+          AND ${WORK_STAGE} = 'splitting'`,
     )
-    .all({ id: nodeId, nonBlocking: JSON.stringify(NON_BLOCKING_STAGES) }) as Holder[];
+    .all({ id: nodeId, nonBlocking: JSON.stringify(NON_BLOCKING_STAGES), flagged: JSON.stringify(flagged) }) as Holder[];
   const ancestors = invalidatedAncestors(db, nodeId).map(
     (id): Holder => ({ id, stage: "invalidated", via: "invalidated_parent" }),
   );
@@ -69,14 +93,34 @@ interface LatestRun {
 }
 
 /** A node as `holdersIn` needs it: what the holder rules read. */
-type HolderState = Pick<NodeRow, "id" | "stage" | "return_stage">;
+type HolderState = Pick<NodeRow, "id" | "project_id" | "stage" | "return_stage">;
+
+/** `WORK_STAGE` for many nodes at once, by node ID. */
+function workStagesOf(db: Db, nodes: HolderState[]): Map<string, string> {
+  const isWaiting = (node: HolderState) => node.stage === "externally_blocked" || PAUSED_STAGES.includes(node.stage);
+  const stages = new Map(nodes.map((node) => [node.id, isWaiting(node) ? (node.return_stage ?? node.stage) : node.stage]));
+  const nested = nodes.filter((node) => node.stage === "externally_blocked" && PAUSED_STAGES.includes(node.return_stage));
+  if (nested.length === 0) return stages;
+  const rows = db
+    .prepare(
+      `SELECT node_id, json_extract(data, '$.from_return_stage') AS from_return_stage FROM events
+        WHERE rowid IN (SELECT MAX(rowid) FROM events
+                         WHERE node_id IN (SELECT value FROM json_each(?)) AND kind = 'stage_changed'
+                           AND json_extract(data, '$.via') = 'block'
+                         GROUP BY node_id)`,
+    )
+    .all(JSON.stringify(nested.map((node) => node.id))) as { node_id: string; from_return_stage: string | null }[];
+  const cameFrom = new Map(rows.map((row) => [row.node_id, row.from_return_stage]));
+  for (const node of nested) stages.set(node.id, cameFrom.get(node.id) ?? node.stage);
+  return stages;
+}
 
 /**
  * `holdersOf` for many nodes at once, in two or three queries instead of several per node, with the
  * same holders in the same order. `nodes` must be every node of `projectIds`, in rowid order: an edge
  * never leaves its project, so that's everywhere a holder can be. Returns each node's holders.
  */
-function holdersIn(db: Db, nodes: HolderState[], projectIds: string[]): Map<string, Holder[]> {
+function holdersIn(db: Db, graphs: Graphs, nodes: HolderState[], projectIds: string[]): Map<string, Holder[]> {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const order = new Map(nodes.map((node, index) => [node.id, index]));
   const edges = db
@@ -103,33 +147,11 @@ function holdersIn(db: Db, nodes: HolderState[], projectIds: string[]): Map<stri
     }
   }
 
-  // A parent externally blocked from a question or failure still holds its children if that came from splitting.
-  const blockedParents = new Set<string>();
-  for (const edge of edges) {
-    const source = byId.get(edge.source_id);
-    if (
-      edge.kind === "subtask" &&
-      source?.stage === "externally_blocked" &&
-      (source.return_stage === "ask_human_question" || source.return_stage === "failed")
-    ) {
-      blockedParents.add(source.id);
-    }
-  }
-  const blockedFromSplit = new Set<string>();
-  if (blockedParents.size > 0) {
-    const rows = db
-      .prepare(
-        `SELECT node_id, json_extract(data, '$.from_return_stage') AS from_return_stage FROM events
-          WHERE rowid IN (SELECT MAX(rowid) FROM events
-                           WHERE node_id IN (SELECT value FROM json_each(?)) AND kind = 'stage_changed'
-                             AND json_extract(data, '$.via') = 'block'
-                           GROUP BY node_id)`,
-      )
-      .all(JSON.stringify([...blockedParents])) as { node_id: string; from_return_stage: unknown }[];
-    for (const row of rows) if (row.from_return_stage === "splitting") blockedFromSplit.add(row.node_id);
-  }
-  const splits = (node: HolderState) =>
-    node.stage === "splitting" || node.return_stage === "splitting" || blockedFromSplit.has(node.id);
+  const workStages = workStagesOf(db, nodes);
+  const splits = (node: HolderState) => workStages.get(node.id) === "splitting";
+  const releases = (node: HolderState) =>
+    NON_BLOCKING_STAGES.includes(node.stage) ||
+    graphFor(graphs, node).stages.get(workStages.get(node.id) ?? node.stage)?.nonBlocking === true;
 
   const anyInvalidated = nodes.some((node) => node.stage === "invalidated");
   // In rowid order, as the per-node query returns them.
@@ -151,7 +173,7 @@ function holdersIn(db: Db, nodes: HolderState[], projectIds: string[]): Map<stri
   for (const node of nodes) {
     const into = incoming.get(node.id) ?? [];
     const blocks = into
-      .filter(({ source, kind }) => kind === "blocks" && !NON_BLOCKING_STAGES.includes(source.stage))
+      .filter(({ source, kind }) => kind === "blocks" && !releases(source))
       .map(({ source }): Holder => ({ id: source.id, stage: source.stage, via: "blocks" }));
     const split = into
       .filter(({ source, kind }) => kind === "subtask" && splits(source))
@@ -168,7 +190,7 @@ function toView(db: Db, graphs: Graphs, node: NodeRow): NodeView {
   const latestRun = db.prepare("SELECT id, status FROM runs WHERE node_id = ? ORDER BY rowid DESC LIMIT 1").get(node.id) as
     | LatestRun
     | undefined;
-  return deriveView(graphs, node, holdersOf(db, node.id), latestRun);
+  return deriveView(graphs, node, holdersOf(db, graphs, node.id), latestRun);
 }
 
 /** What a view adds to its row, given the holders and latest run that `toView` or `listNodes` read. */
@@ -216,7 +238,7 @@ export function listNodes(db: Db, graphs: Graphs, projectId: string): NodeView[]
 /** `rows` as views, given every node of their projects, `projectIds`, for the holder rules. */
 function viewsIn(db: Db, rows: NodeRow[], everyNode: HolderState[], projectIds: string[], graphs: Graphs): NodeView[] {
   if (rows.length === 0) return [];
-  const holders = holdersIn(db, everyNode, projectIds);
+  const holders = holdersIn(db, graphs, everyNode, projectIds);
   const runs = db
     .prepare(
       `SELECT node_id, id, status FROM runs
@@ -248,8 +270,8 @@ export function startableNodes(db: Db, graphs: Graphs): NodeRow[] {
   // A holder can be any node in the project, claimed or not, so read every node of those projects.
   const projectIds = [...new Set(agentTurn.map((node) => node.project_id))];
   const everyNode = db
-    .prepare("SELECT id, stage, return_stage FROM nodes WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY rowid")
+    .prepare("SELECT id, project_id, stage, return_stage FROM nodes WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY rowid")
     .all(JSON.stringify(projectIds)) as HolderState[];
-  const holders = holdersIn(db, everyNode, projectIds);
+  const holders = holdersIn(db, graphs, everyNode, projectIds);
   return agentTurn.filter((node) => (holders.get(node.id) ?? []).length === 0);
 }

@@ -178,7 +178,7 @@ export class CommandPoller {
     // A stage since removed from the node's type has no outcomes: a human must move the node.
     if (graph.types.get(node.type)?.stages.has(node.stage) !== true) return [];
     const commands = graph.stages.get(node.stage)?.commands ?? [];
-    if (commands.length === 0 || holdersOf(this.db, node.id).some((holder) => holder.via === "invalidated_parent")) return [];
+    if (commands.length === 0 || holdersOf(this.db, this.graphs, node.id).some((holder) => holder.via === "invalidated_parent")) return [];
     return commands;
   }
 
