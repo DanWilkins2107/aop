@@ -361,8 +361,21 @@ describe("stopping", () => {
       body: directives(`pid ${w.file("doomed.pid")}`, `child ${w.file("doomed-child.pid")}`, "hang"),
     });
     const safe = await w.create(directives(`pid ${w.file("safe.pid")}`, "hang"));
-    const [doomedPid, doomedChild, safePid] = [await w.pidFrom("doomed.pid"), await w.pidFrom("doomed-child.pid"), await w.pidFrom("safe.pid")];
-    await w.runStarted(doomed.body.id);
+    const files = ["doomed.pid", "doomed-child.pid", "safe.pid"];
+    let waitingFor = "";
+    const [doomedPid, doomedChild, safePid] = await until(() => waitingFor, () => {
+      const pids = files.map((file) => w.pidIfReady(file));
+      const [parent, child, survivor] = pids;
+      const runs = [w.runs(doomed.body.id)[0], w.runs(safe.id)[0]];
+      const states = runs.map((run) => run?.end_reason ?? run?.status ?? "pending");
+      const detail = `doomed=${states[0]}, safe=${states[1]}`;
+      if (runs.some((run) => run?.status === "exited")) throw new Error(`Agent exited before project deletion (${detail})`);
+      const recorded = listProcesses(w.db).some((p) => p.id === runs[0]?.id && p.process_start);
+      if (parent && child && survivor && recorded) return [parent, child, survivor] as const;
+      const missing = files.filter((_, i) => !pids[i]);
+      waitingFor = `agents (${detail}, doomed recorded=${recorded}, missing PIDs=${missing.join(", ") || "none"})`;
+      return null;
+    }, 60_000);
 
     expect((await w.call("DELETE", `/projects/${other.body.id}`)).status).toBe(200);
     expect(isAlive(doomedPid)).toBe(false);
