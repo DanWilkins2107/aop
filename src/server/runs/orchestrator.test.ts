@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HEADLESS_AGENT_FLAGS } from "./agentOutput.js";
 import { isAlive, waitGone } from "../os/osProcesses.js";
 import { deleteProject } from "../projects/projects.js";
@@ -234,12 +234,14 @@ describe("how a run ends", () => {
 
   it("running past the timeout: failed, and the process is gone", TIMEOUT, async () => {
     w = await world();
-    // Long enough for a loaded machine to start the agent and its child before the timeout kills it.
-    writeFileSync(join(w.home, "config.yaml"), readFileSync(join(w.home, "config.yaml"), "utf8").replace("agent_timeout_minutes: 5", "agent_timeout_minutes: 0.1"));
-    await w.restartOrchestrator();
+    // Fire the harness's five-minute timeout once both processes are ready, even on a slow machine.
+    using timers = vi.spyOn(globalThis, "setTimeout");
     const node = await w.create(directives(`pid ${w.file("agent.pid")}`, `child ${w.file("child.pid")}`, "hang"));
     const pid = await w.pidFrom("agent.pid");
     const child = await w.pidFrom("child.pid");
+    const timeout = timers.mock.calls.find(([, delay]) => delay === 5 * 60_000);
+    expect.assert(timeout, "Expected the configured agent timeout");
+    timeout[0]();
     await w.atStage(node.id, "failed");
     expect(await waitGone(pid, 10_000)).toBe(true);
     expect(await waitGone(child, 10_000)).toBe(true);
