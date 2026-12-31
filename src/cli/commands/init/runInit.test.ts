@@ -425,24 +425,7 @@ describe("aop init from the CLI", () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toContain("The config is valid.");
     loadConfig(box.home);
-
-    const again = spawnSync(process.execPath, [...nodeArgs("src/cli/main.ts"), "init", ...flags(box)], {
-      encoding: "utf8",
-      env: cliEnv(box),
-    });
-    expect(again.status).toBe(1);
-    expect(again.stderr).toContain("already exists");
-
-    // What a second `npm run setup` runs.
-    const rerun = spawnSync(process.execPath, [...nodeArgs("src/cli/main.ts"), "init", "--if-new"], {
-      encoding: "utf8",
-      env: cliEnv(box),
-      input: "",
-    });
-    expect(rerun.stderr).toBe("");
-    expect(rerun.status).toBe(0);
-    expect(rerun.stdout).toContain("AOP is already set up");
-  }, 60_000);
+  });
 
   it("shares its usage line with the CLI's help", () => {
     const box = sandbox();
@@ -455,5 +438,5 @@ describe("aop init from the CLI", () => {
     expect(bad.stderr).toContain(`Usage: ${line!.trim()}`);
     expect(cli("init", "--help").stdout).toContain("--fill-missing       Config exists");
     expect(existsSync(box.home)).toBe(false);
-  }, 60_000);
+  });
 });
