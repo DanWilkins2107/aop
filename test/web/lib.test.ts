@@ -25,6 +25,7 @@ import {
   formatStart,
   formatTokens,
   humanize,
+  runAgent,
   runEnding,
   stageOptionGroups,
 } from "../../web/src/lib/format.js";
@@ -841,6 +842,10 @@ describe("the runs table", () => {
       "Stopped",
       "Timed out",
     ]);
+  });
+
+  it("names the agent tool, with a dash for one that isn't known", () => {
+    expect((["claude", "codex", null] as const).map(runAgent)).toEqual(["Claude", "Codex", "—"]);
   });
 
   it("shows only the time for a run that started today, and the date before that", () => {

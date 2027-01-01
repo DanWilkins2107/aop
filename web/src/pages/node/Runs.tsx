@@ -3,7 +3,7 @@ import type { NodeView } from "../../../../src/shared/nodes/types.js";
 import type { LogTail, RunView } from "../../../../src/shared/runs/types.js";
 import { api, failureText, urls } from "../../lib/api.js";
 import { Part } from "./Part.js";
-import { formatDuration, formatStart, formatTokens, humanize, runEnding, shortRunId } from "../../lib/format.js";
+import { formatDuration, formatStart, formatTokens, humanize, runAgent, runEnding, shortRunId } from "../../lib/format.js";
 import { extendable } from "../../extendable/extendable.js";
 
 /** How often a running run's row and log tail are read again. Its output doesn't go through the change feed. */
@@ -36,6 +36,7 @@ function RunRow({ run, now }: { run: RunView; now: number }) {
         {humanize(run.stage)}
         {run.branch !== null ? <span className="run-branch muted">{run.branch}</span> : null}
       </td>
+      <td>{runAgent(run.agent)}</td>
       <td title={run.started_at}>{formatStart(run.started_at)}</td>
       <td>{formatDuration(end - new Date(run.started_at).getTime())}</td>
       <td>{runEnding(run.ending)}</td>
@@ -103,6 +104,7 @@ export const Runs = extendable("aop.node.Runs", 1, function Runs({ node }: { nod
           <thead>
             <tr>
               <th scope="col">Stage</th>
+              <th scope="col">Agent</th>
               <th scope="col">Started</th>
               <th scope="col">Duration</th>
               <th scope="col">Ended</th>

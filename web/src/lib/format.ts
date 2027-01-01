@@ -75,6 +75,9 @@ const RUN_VIEW_ENDINGS: Record<RunView["ending"], string> = {
 
 export const runEnding = (ending: RunView["ending"]) => RUN_VIEW_ENDINGS[ending];
 
+/** The agent tool a run used. A dash when AOP doesn't know it. */
+export const runAgent = (agent: RunView["agent"]) => (agent === null ? "—" : humanize(agent));
+
 /** When a run started: the time today, or the date and time before that. */
 export function formatStart(iso: string, now = new Date()): string {
   const date = new Date(iso);
