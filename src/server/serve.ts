@@ -11,8 +11,9 @@ import { type Relauncher, Restarter } from "./runs/restarter.js";
 import { configPath, dbPath } from "./shared/paths.js";
 import { CommandPoller } from "./schedule/commandPoller.js";
 import { Scheduler } from "./schedule/scheduler.js";
-import { extendRoutes, loadServerExtensions } from "./http/extensionRoutes.js";
-import { HOSTNAME, startServer, type RunningServer } from "./http/server.js";
+import { extendRoutes, loadServerExtensions, serverApi } from "./http/extensionRoutes.js";
+import { createApp } from "./http/api.js";
+import { HOSTNAME, serveApp, type RunningServer } from "./http/server.js";
 import { MCP_PATH, startMcpServer } from "../mcp/server.js";
 import { TEST_MCP_PORT_ENV } from "./testMcpPortEnv.js";
 import { DEFAULT_PORT } from "../shared/http/defaultPort.js";
@@ -64,16 +65,18 @@ interface Running {
   orchestrator: Orchestrator;
   commandPoller: CommandPoller;
   servers: RunningServer[];
+  deactivate: () => void;
   db: Db;
   lock: ServerLock;
 }
 
 /** Makes the clean shutdown, which happens once however often it's called, then exits. */
-function shutdownOf({ scheduler, orchestrator, commandPoller, servers, db, lock }: Running): { stop: () => void; stopping: () => boolean } {
+function shutdownOf({ scheduler, orchestrator, commandPoller, servers, db, lock, deactivate }: Running): { stop: () => void; stopping: () => boolean } {
   let stopping = false;
   const stop = () => {
     if (stopping) return;
     stopping = true;
+    deactivate();
     scheduler.stop();
     console.log("Stopping agents...");
     void Promise.all([orchestrator.shutdown(), commandPoller.stop()])
@@ -102,12 +105,13 @@ export async function runServer(argv: string[], usage: string, relauncher?: Rela
   let lock: ServerLock | undefined;
   let api: RunningServer | undefined;
   let mcpServer: RunningServer | undefined;
+  let active: ReturnType<typeof createApp> | undefined;
   try {
     // First, because a missing config is how a machine with no AOP_HOME folder stops here. Read once:
     // edits to it, its process files and their prompts apply when the server next starts.
     const config = loadConfig();
     const warn = (text: string) => console.warn(text);
-    const extensions = await loadServerExtensions(warn);
+    const extensions = await loadServerExtensions(serverApi(() => active), warn);
     const extensionRoutes = extendRoutes(extensions, warn);
     const policies = extensions.flatMap(({ agents }) => agents ?? []);
     // Before the database, its migrations and any agent: a second server on this AOP_HOME stops here.
@@ -121,10 +125,12 @@ export async function runServer(argv: string[], usage: string, relauncher?: Rela
     // One set for both servers: the MCP tools call their own copy of the API, which needs the same routes.
     const appOptions = { config, changes, orchestrator, commandPoller, restarter, extensionRoutes };
     // Binding the port comes before touching any agent, so a second server on this port stops here.
-    const server = await startServer(db, port, appOptions);
+    const app = createApp(db, appOptions);
+    const server = await serveApp(app, port);
     api = server;
     const url = `http://${HOSTNAME}:${server.port}`;
     lock.setUrl(url);
+    active = app;
     console.log(`AOP listening on ${url}`);
     // Before the agents, which reach AOP through it. Always the same port, so a sandbox can allow just that.
     const mcpPort = Number(process.env[TEST_MCP_PORT_ENV] ?? MCP_PORT);
@@ -140,7 +146,12 @@ export async function runServer(argv: string[], usage: string, relauncher?: Rela
     console.log(`Config: ${configPath()}`);
     console.log(`Database: ${dbPath()}`);
 
-    const { stop, stopping } = shutdownOf({ scheduler, orchestrator, commandPoller, servers: [mcp, server], db, lock });
+    const { stop, stopping } = shutdownOf({
+      scheduler, orchestrator, commandPoller, servers: [mcp, server], db, lock,
+      deactivate: () => {
+        active = undefined;
+      },
+    });
     // SIGHUP is a closed terminal, and on Windows SIGBREAK is Ctrl+Break.
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) process.on(signal, stop);
     restarter?.start(stop);
@@ -150,6 +161,7 @@ export async function runServer(argv: string[], usage: string, relauncher?: Rela
     if (!stopping()) scheduler.start();
     commandPoller.start();
   } catch (error) {
+    active = undefined;
     // Such as the MCP port being taken: neither port should keep the process alive.
     await Promise.all([api?.close(), mcpServer?.close()]).catch(() => undefined);
     db?.close();

@@ -6,7 +6,7 @@ import { openDb, type Db } from "../db/db.js";
 import { notFound } from "../shared/errors.js";
 import { aopHome } from "../shared/paths.js";
 import { createApp } from "./api.js";
-import { extendRoutes, type ListedRoute, loadServerExtensions, type ServerExtension } from "./extensionRoutes.js";
+import { extendRoutes, type ListedRoute, loadServerExtensions, serverApi, type ServerExtension } from "./extensionRoutes.js";
 import type { Route, RouteOverride } from "../shared/types.js";
 import { makeHome } from "../../../test-shared/harness.js";
 
@@ -107,6 +107,31 @@ describe("loadServerExtensions", () => {
     return dir;
   }
 
+  it("dispatches factory calls through the live app and its guards", async () => {
+    let active: ReturnType<typeof createApp> | undefined;
+    const api = serverApi(() => active);
+    const dir = build({
+      client: 'export default api => [{ method: "GET", path: "/list", version: 1, handler: () => api.fetch("/api/projects") }];',
+    });
+    expect(api.ready()).toBe(false);
+    const extensions = await loadServerExtensions(api, warnings().warn, dir);
+    active = appWith(extendRoutes(extensions, warnings().warn));
+    expect(api.ready()).toBe(true);
+    const result = await api.fetch("/api/ext/client/list");
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual([]);
+    const write = await api.fetch("/api/projects", {
+      method: "POST",
+      headers: { "x-aop-run-id": "ended", "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(await write.json()).toMatchObject({ error: { message: expect.stringContaining("has ended") } });
+    const refused = await api.fetch("/api/projects", { method: "POST", headers: { origin: "https://other.test" } });
+    expect(refused.status).toBe(403);
+    active = undefined;
+    await expect(api.fetch("/api/projects")).rejects.toThrow("isn't running");
+  });
+
   it("loads each built server entry in order, skipping broken ones with a warning", async () => {
     const dir = build({
       good: 'export default [{ method: "GET", path: "/hi", version: 1, handler: (c) => c.text("hi") }];\n',
@@ -115,11 +140,11 @@ describe("loadServerExtensions", () => {
       odd: 'export default [{ method: "TRACE", path: "/hi", version: 1, handler: () => null }];\n',
     });
     const { list, warn } = warnings();
-    const loaded = await loadServerExtensions(warn, dir);
+    const loaded = await loadServerExtensions(serverApi(() => undefined), warn, dir);
     expect(loaded.map((one) => one.extension)).toEqual(["good"]);
     expect(list).toEqual([
       "throws's routes are skipped, as they failed to load: boom",
-      "odd's routes are skipped, as its server entry must default-export a list of routes and overrides.",
+      "odd's routes are skipped, as its server entry must default-export a list of routes and overrides or a function returning one.",
     ]);
   });
 
@@ -129,13 +154,13 @@ describe("loadServerExtensions", () => {
       odd: "export default [];\nexport const agents = { pause: () => null };\n",
     });
     const { list, warn } = warnings();
-    const [policy, odd] = await loadServerExtensions(warn, dir);
+    const [policy, odd] = await loadServerExtensions(serverApi(() => undefined), warn, dir);
     expect(policy?.agents?.start).toBeTypeOf("function");
     expect(odd).toEqual({ extension: "odd", layers: [] });
     expect(list).toEqual(["odd's say in how agents run is skipped, as its agents export needs a start function."]);
   });
 
   it("loads nothing without a build", async () => {
-    expect(await loadServerExtensions(() => {}, join(home, "never-built"))).toEqual([]);
+    expect(await loadServerExtensions(serverApi(() => undefined), () => {}, join(home, "never-built"))).toEqual([]);
   });
 });

@@ -109,7 +109,7 @@ function exportChecks(side: "node" | "web", kinds: EntryKind[]): [string, string
     checks.push([MCP_CHECK, exportCheck(MCP_API.specifier, "{ default: Api.McpExtension }", "./mcp/index.js", what)]);
   }
   if (kinds.includes("server")) {
-    const what = "server/index.ts must default-export a list of routes and overrides, and may export an agent policy, as agents.";
+    const what = "server/index.ts must default-export a list of routes and overrides or a function returning one, and may export an agent policy, as agents.";
     checks.push([SERVER_CHECK, exportCheck(SERVER_API.specifier, "Api.ServerEntry", "./server/index.js", what)]);
   }
   return checks;

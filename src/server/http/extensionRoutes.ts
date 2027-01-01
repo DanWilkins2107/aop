@@ -1,5 +1,5 @@
 // Extensions' API routes. `aop serve` builds each extension's `server` entry into `dist/extensions`,
-// recorded in `extension-build.json`. Each entry default-exports a list of routes to add and overrides
+// recorded in `extension-build.json`. Each entry default-exports a list (or a factory for a list) of routes to add and overrides
 // of routes already there, layered in config order like the web's `extendable`. Added routes go under
 // `/api/ext/<extension>`, so every API guard applies to them and two extensions' routes can't clash.
 // An entry can also export `agents`, its say in how agents run, which is the orchestrator's to use.
@@ -12,7 +12,7 @@ import type { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { API_PREFIX } from "../../shared/http/apiPrefix.js";
 import { ApiError } from "../shared/errors.js";
-import type { AgentPolicy, Method, Route, RouteOverride, ServerLayers } from "../shared/types.js";
+import type { AgentPolicy, Method, Route, RouteOverride, ServerApi, ServerLayers } from "../shared/types.js";
 
 /** One extension's `server` entry: what it adds and overrides. */
 export interface ServerExtension {
@@ -144,18 +144,33 @@ function builtEntries(dir: string): { extension: string; file: string }[] {
   });
 }
 
-async function loadOne(extension: string, file: string, warn: Warn): Promise<ServerExtension | null> {
+/** Extensions load before the server can bind and may still have timers during shutdown. */
+export function serverApi(current: () => Hono | undefined): ServerApi {
+  return {
+    ready: () => current() !== undefined,
+    async fetch(path, init) {
+      const app = current();
+      if (!app) throw new Error("The API isn't running");
+      const request = new Request(`http://localhost${path}`, init);
+      request.headers.set("host", "localhost");
+      return app.fetch(request);
+    },
+  };
+}
+
+async function loadOne(api: ServerApi, extension: string, file: string, warn: Warn): Promise<ServerExtension | null> {
   let loaded: unknown;
   let agents: unknown;
   try {
     const module: unknown = await import(pathToFileURL(file).href);
     if (isRecord(module)) ({ default: loaded, agents } = module);
+    if (typeof loaded === "function") loaded = loaded(api);
   } catch (error) {
     warn(`${extension}'s routes are skipped, as they failed to load: ${messageOf(error)}`);
     return null;
   }
   if (!Array.isArray(loaded) || !loaded.every((layer) => isLayer(layer))) {
-    warn(`${extension}'s routes are skipped, as its server entry must default-export a list of routes and overrides.`);
+    warn(`${extension}'s routes are skipped, as its server entry must default-export a list of routes and overrides or a function returning one.`);
     return null;
   }
   if (agents === undefined) return { extension, layers: loaded };
@@ -165,10 +180,10 @@ async function loadOne(extension: string, file: string, warn: Warn): Promise<Ser
 }
 
 /** Each built extension's `server` entry, from `dir`. One that fails to load is skipped with a warning, so the rest still work. */
-export async function loadServerExtensions(warn: Warn, dir = BUILT): Promise<ServerExtension[]> {
+export async function loadServerExtensions(api: ServerApi, warn: Warn, dir = BUILT): Promise<ServerExtension[]> {
   const loaded: ServerExtension[] = [];
   for (const { extension, file } of builtEntries(dir)) {
-    const one = await loadOne(extension, file, warn);
+    const one = await loadOne(api, extension, file, warn);
     if (one !== null) loaded.push(one);
   }
   return loaded;

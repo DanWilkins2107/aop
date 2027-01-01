@@ -70,8 +70,14 @@ export interface AgentPolicy {
   pause?(runId: string): string | AgentFailure | null;
 }
 
+/** Calls the local API through its normal middleware. Paths include /api. */
+export interface ServerApi {
+  ready(): boolean;
+  fetch(path: string, init?: RequestInit): Promise<Response>;
+}
+
 /** An extension's whole `server/index.ts`. */
 export interface ServerEntry {
-  default: ServerLayers;
+  default: ServerLayers | ((api: ServerApi) => ServerLayers);
   agents?: AgentPolicy;
 }
