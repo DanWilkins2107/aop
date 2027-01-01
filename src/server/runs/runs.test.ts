@@ -250,7 +250,7 @@ describe("runs on a node", () => {
       return found[0]?.output_tokens === 41 + 90 + 90 ? found : null;
     });
     expect(runs).toEqual([
-      expect.objectContaining({ id: run!.id, stage: "implement", ending: "exited", context_tokens: 7 + 30000 + 500, output_tokens: 221 }),
+      expect.objectContaining({ id: run!.id, stage: "implement", agent: "claude", ending: "exited", context_tokens: 7 + 30000 + 500, output_tokens: 221 }),
     ]);
     expect(runs[0]?.ended_at).not.toBeNull();
 
@@ -280,7 +280,7 @@ describe("runs on a node", () => {
     const runs = await runsOf(node.id);
     expect(runs.map((run) => run.ending)).toEqual(["failed", "failed"]);
     expect(runs[1]?.id).toBe(first!.id);
-    expect(runs[0]).toMatchObject({ context_tokens: null, output_tokens: null });
+    expect(runs[0]).toMatchObject({ agent: null, context_tokens: null, output_tokens: null });
 
     const tail = await eventually("the log to close", async () => {
       const found = (await tailOf(first!.id)).body;

@@ -295,6 +295,13 @@ export function resumableRun(db: Db, nodeId: string, branchId: string | null): {
   return moved === undefined ? { id: last.id, session: last.session_id } : null;
 }
 
+/** Which tool a run used, told by the output format, which only that tool gets. */
+const AGENTS: Record<OutputFormat, RunView["agent"]> = {
+  "stream-json": "claude",
+  "codex-json": "codex",
+  text: null,
+};
+
 /** How a run ended, in the words the node page uses. */
 function endingOf(run: RunRow): RunView["ending"] {
   if (run.status === "running") return "running";
@@ -318,6 +325,7 @@ export function listRuns(db: Db, nodeId: string): RunView[] {
     id: run.id,
     stage: run.stage,
     branch: run.branch,
+    agent: AGENTS[run.output_format],
     started_at: run.created_at,
     ended_at: run.ended_at,
     ending: endingOf(run),

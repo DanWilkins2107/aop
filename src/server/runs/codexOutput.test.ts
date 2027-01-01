@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { RunView } from "../../shared/runs/types.js";
 import { directives, toolCall, until, world } from "../../../test-shared/agents.js";
 import { HEADLESS_AGENT_FLAGS, readableLines } from "./agentOutput.js";
 import { CodexUsage } from "./codexOutput.js";
@@ -80,6 +81,7 @@ describe("runs with Codex", () => {
     expect((await startOf(w.file("r.json"), run!.id)).argv).toEqual(HEADLESS_AGENT_FLAGS.codex.split(" "));
     await until("usage to be recorded", () => w.runs(node.id)[0]?.output_tokens === 77);
     expect(w.runs(node.id)[0]).toMatchObject({ output_format: "codex-json", context_tokens: null });
+    expect((await w.call<RunView[]>("GET", `/nodes/${node.id}/runs`)).body[0]?.agent).toBe("codex");
     const tail = await w.call<{ lines: string[] }>("GET", `/runs/${run!.id}/tail`);
     expect(tail.body.lines).toEqual(expect.arrayContaining(["Session started", "Fixed it."]));
   });

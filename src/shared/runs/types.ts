@@ -7,6 +7,8 @@ export interface RunView {
   stage: string;
   /** The branch it works, such as `build/reviews/review_tests`. Null for the node's own run. */
   branch: string | null;
+  /** The agent tool it ran. Null for one AOP doesn't know, and for the oldest runs. */
+  agent: "claude" | "codex" | null;
   started_at: string;
   ended_at: string | null;
   ending: "running" | "exited" | "failed" | "stopped" | "timed_out";
