@@ -58,6 +58,19 @@ function useSize() {
   return { ref, size };
 }
 
+function EmptyGraph({ hasNodes }: { hasNodes: boolean }) {
+  return (
+    <div className="graph-empty">
+      <strong>{hasNodes ? "Every node here is hidden" : "Nothing here yet"}</strong>
+      <span className="muted">
+        {hasNodes
+          ? 'Turn off a filter or show nodes from the "Hidden" list.'
+          : "Create the first node to start the process."}
+      </span>
+    </div>
+  );
+}
+
 export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
   const { projectId = "" } = useParams();
   const navigate = useNavigate();
@@ -184,20 +197,7 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
         </div>
       ) : null}
       <div className="graph-canvas" ref={canvasRef}>
-        {data && data.nodes.length === 0 ? (
-          <div className="graph-empty">
-            <strong>Nothing here yet</strong>
-            <span className="muted">Create the first node to start the process.</span>
-          </div>
-        ) : null}
-        {data && data.nodes.length > 0 && flowNodes.length === 0 ? (
-          <div className="graph-empty">
-            <strong>Every node here is hidden</strong>
-            <span className="muted">
-              Turn off "Hide invalidated", or show nodes from the "Hidden" list, to see them.
-            </span>
-          </div>
-        ) : null}
+        {data && shown?.nodes.length === 0 ? <EmptyGraph hasNodes={data.nodes.length > 0} /> : null}
         {data && size ? (
           <ReactFlow
             nodes={flowNodes}
