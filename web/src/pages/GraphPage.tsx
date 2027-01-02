@@ -77,6 +77,7 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
   const [creating, setCreating] = useState(false);
   // Remembered per project.
   const [hideInvalidated, setHideInvalidated] = useStoredFlag(`aop:hideInvalidated:${projectId}`);
+  const [hideDone, setHideDone] = useStoredFlag(`aop:hideDone:${projectId}`);
   const { ref: canvasRef, size } = useSize();
   // React Flow applies its starting view just after it mounts, so it stays hidden until then.
   const [readyFor, setReadyFor] = useState<string | null>(null);
@@ -101,14 +102,16 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
   const shown = useMemo(
     () =>
       data
-        ? shownGraph(data.nodes, data.edges, (n) => hiddenIds.has(n.id) || (hideInvalidated && isInvalidated(n)))
+        ? shownGraph(data.nodes, data.edges, (n) =>
+            hiddenIds.has(n.id) || (hideInvalidated && isInvalidated(n)) || (hideDone && n.stage === "done")
+          )
         : null,
-    [data, hiddenIds, hideInvalidated],
+    [data, hiddenIds, hideInvalidated, hideDone],
   );
   const structure = shown ? structureKey(shown.nodes, shown.edges) : "";
   // Laid out again only when `structure`, which is everything the layout reads from `shown`, changes.
   const layout = useMemo(() => (shown ? layoutGraph(shown.nodes.map((n) => n.id), shown.edges) : null), [structure]);
-  const choice = `${projectId}|${hideInvalidated ? 1 : 0}|${hidden.ids.join(",")}`;
+  const choice = `${projectId}|${hideInvalidated}|${hideDone}|${hidden.ids.join(",")}`;
 
   const { flowNodes, flowEdges, viewport } = useMemo(() => {
     const none: Viewport = { x: 0, y: 0, zoom: 1 };
@@ -182,6 +185,10 @@ export const GraphPage = extendable("aop.page.Graph", 1, function GraphPage() {
           <label className="graph-filter">
             <input type="checkbox" checked={hideInvalidated} onChange={(e) => setHideInvalidated(e.target.checked)} />
             Hide invalidated
+          </label>
+          <label className="graph-filter">
+            <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
+            Hide done
           </label>
           <Link to={`/p/${projectId}/settings`} className="quiet-link">
             Settings

@@ -48,7 +48,7 @@ export const FitOnNewCards = extendable("aop.graph.FitOnNewCards", 1, function F
   viewport,
 }: {
   structure: string;
-  /** The user's own hiding choices: "Hide invalidated" and the hidden nodes. */
+  /** The user's stage filters and manually hidden nodes. */
   choice: string;
   layout: { positions: Map<string, Point> } | null;
   /** Cards to hold in place on the next change of `choice`, used once. */
